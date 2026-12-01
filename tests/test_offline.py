@@ -393,8 +393,21 @@ def test_openrouter_request_is_asserted_on_the_payload() -> None:
     # supporting structured outputs and it returned 400 (#81).
     check("providers that ignore response_format are filtered out",
           payload["provider"]["require_parameters"] is True)
-    check("and Anthropic slugs are pinned to Anthropic's own endpoint",
-          payload["provider"]["only"] == ["anthropic"])
+    check("Anthropic slugs prefer Anthropic's own endpoint",
+          payload["provider"]["order"][0] == "anthropic")
+    check("with Google Vertex as the only fallback (passes ZDR)",
+          payload["provider"]["only"] == ["anthropic", "google-vertex"])
+    check("no reasoning effort is sent by default", "reasoning" not in payload)
+    os.environ["ARTICLEGEN_OPENROUTER_EFFORT"] = "high"
+    try:
+        hyd = _capture_openrouter(lambda n, payload: _FakeHTTP(),
+                                  model="google/gemini-4-hydrogen")[0]
+    finally:
+        os.environ.pop("ARTICLEGEN_OPENROUTER_EFFORT", None)
+    check("an explicit effort is sent as reasoning.effort",
+          hyd.get("reasoning") == {"effort": "high"})
+    check("and gets the reasoning output budget",
+          hyd["max_tokens"] == llm.OPENROUTER_REASONING_OUTPUT)
 
     llama = _capture_openrouter(lambda n, payload: _FakeHTTP(),
                                 model="meta-llama/llama-3.3-70b-instruct")
