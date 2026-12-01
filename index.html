@@ -632,12 +632,12 @@
     <div class="progress-card">
       <div class="spinner"></div>
       <h2 class="progress-title" id="progressTitle">Researching and writing the briefing</h2>
-      <p class="progress-step" id="progressStepText">Planning scholarly search queries...</p>
+      <p class="progress-step" id="progressStepText" role="status">Planning scholarly search queries...</p>
       <p class="progress-elapsed" id="progressElapsed" aria-live="off"></p>
 
       <div class="progress-steps-list">
         <div class="step-item done"><span class="step-icon"></span> <span>Question chosen</span></div>
-        <div class="step-item" id="stepQueries"><span class="step-icon"></span> <span>Searching Semantic Scholar, OpenAlex, Europe PMC and arXiv</span></div>
+        <div class="step-item" id="stepQueries"><span class="step-icon"></span> <span>Searching scholarly databases for relevant studies</span></div>
         <div class="step-item" id="stepCurate"><span class="step-icon"></span> <span>Rating how directly each paper answers the question</span></div>
         <div class="step-item" id="stepDraft"><span class="step-icon"></span> <span>Writing the briefing from the papers</span></div>
         <div class="step-item" id="stepVerify"><span class="step-icon"></span> <span>Checking every figure against its source</span></div>
@@ -744,7 +744,7 @@
 
 </main>
 
-<div id="toast" class="toast">Action completed!</div>
+<div id="toast" class="toast" role="status">Action completed!</div>
 
 <!-- Which build you are actually looking at.
      GitHub Pages serves this file with Cache-Control: max-age=600, so for ten
@@ -1227,6 +1227,8 @@
         el.classList.remove('is-fragment-target');
       });
       target.classList.add('is-fragment-target');
+      if (!target.hasAttribute('tabindex')) target.setAttribute('tabindex', '-1');
+      target.focus({ preventScroll: true });
       target.scrollIntoView({ block: 'start' });
     } catch (e) {}
   }
@@ -1521,7 +1523,7 @@
     const marks = [
       setTimeout(function () {
         steps[0] && steps[0].classList.add('done');
-        stepText.innerText = 'Searching Semantic Scholar, OpenAlex, Europe PMC and arXiv...';
+        stepText.innerText = 'Searching scholarly databases for relevant studies...';
       }, 4000),
       setTimeout(function () {
         steps[1] && steps[1].classList.add('done');

@@ -6586,6 +6586,36 @@ def test_render_blocks() -> None:
           not _is_clinical("gravity batteries", {"title": "Storage", "abstract": "x"}))
 
 
+def test_pubmed_discovery() -> None:
+    from unittest.mock import patch
+    from articlegen import sources
+    from articlegen.render import _methods_paragraphs
+
+    rows = [{"pmid": "12", "title": "Test paper", "abstract": "Trial result"},
+            {"pmid": "13", "title": "Only a title"}]
+    mirror = sources.Paper(title="Test paper", abstract="Result", year=2025,
+                           url="https://europepmc.org/article/MED/12", is_preprint=True)
+    with patch.object(sources.paperfetch, "pubmed_records", return_value=rows) as lookup, patch.object(
+            sources, "search_europe_pmc", return_value=[mirror]):
+        outcomes = []
+        papers = sources.gather_evidence([], pubmed_query="trial[tiab]", use_cache=False,
+                                         outcomes=outcomes)
+    check("PubMed runs its own query exactly once", lookup.call_count == 1
+          and outcomes[0]["query"] == "trial[tiab]")
+    check("PMID-only records keep a working link and exact-match metadata",
+          len(papers) == 1 and papers[0].link.endswith("/12/")
+          and papers[0].year == 2025 and papers[0].is_preprint)
+    metadata = {"databases": ["OpenAlex", "PubMed"], "queries": ["general"],
+                "pubmed_query": "trial[tiab]"}
+    check("Methods distinguishes the PubMed search", "PubMed contributed results for ‘trial[tiab]’"
+          in _methods_paragraphs(metadata, 1, 1, "topic")["search"])
+    with patch.object(sources, "search_pubmed", side_effect=sources.SearchFailure("unavailable")):
+        outcomes = []
+        missing = sources.gather_evidence([], pubmed_query="other", use_cache=False, outcomes=outcomes)
+    check("Unavailable PubMed is recorded separately from zero matches",
+          not missing and outcomes[0]["error"] == "unavailable")
+
+
 def test_display_item_placement() -> None:
     """Display items interleave with the body and every one is emitted exactly once."""
     from articlegen.render import render_article
@@ -6597,7 +6627,7 @@ def test_display_item_placement() -> None:
     check("figure precedes box in the body", h.index("Fig. 1 |") < h.index("Box 1 |"))
     check("table sits in the back matter, after Methods",
           h.index("Table 1 |") > h.index("<h2>Methods"))
-    check("table precedes the reference list", h.index("Table 1 |") < h.index("References"))
+    check("table precedes the reference list", h.index("Table 1 |") < h.index('<h2 id="references">References</h2>'))
     check("key points sit before the conclusions",
           h.index("<h2>Introduction") < h.index("Key points") < h.index("<h2>Conclusions"))
 
@@ -11046,7 +11076,7 @@ def main(argv: list[str] | None = None) -> int:
         test_density_thresholds_are_documented_against_the_corpus,
         test_statistic_verification, test_flagged_figures_buy_one_revision,
         test_ranking, test_recency_actually_counts, test_render_blocks,
-        test_display_item_placement, test_legacy_draft_fields,
+        test_pubmed_discovery, test_display_item_placement, test_legacy_draft_fields,
         test_light_is_the_default, test_draft_runs_as_a_polled_job, test_structured_briefing, test_demo_and_index, test_web_server,
         test_run_log_never_carries_the_topic,
         test_every_endpoint_logs_one_run_line,

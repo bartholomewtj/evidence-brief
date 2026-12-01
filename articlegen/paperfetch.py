@@ -18,6 +18,7 @@ import os
 import shlex
 import shutil
 import subprocess
+import sys
 from typing import Callable
 
 # Resolved once per process. shutil.which is a PATH walk and the pipeline asks
@@ -155,6 +156,18 @@ def _run(
         timeout=timeout,
         env=_child_env(),
     )
+
+
+def pubmed_records(query: str, limit: int) -> list[dict]:
+    """Run the public or private paperfetch search CLI with its usual environment."""
+    cmd = _command() or [sys.executable, "-m", "papers"]
+    proc = _run(cmd + ["search", query, "--limit", str(min(limit, 100))], timeout=20)
+    if proc.returncode:
+        raise ValueError("PubMed search unavailable via the configured papers CLI")
+    rows = json.loads(proc.stdout)["results"]
+    if not isinstance(rows, list):
+        raise ValueError("Unexpected PubMed response")
+    return rows
 
 
 def preflight(log: Callable[[str], None] | None = None) -> dict:

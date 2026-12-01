@@ -927,11 +927,15 @@ def _methods_paragraphs(
     model = provenance.get("model")
 
     search = f"Candidate records were retrieved on {esc(date)}"
-    if databases:
-        search += " from " + _join_list([esc(d) for d in databases])
-    if queries:
+    pubmed_query = provenance.get("pubmed_query") if "PubMed" in databases else ""
+    general = [d for d in databases if d != "PubMed" or not pubmed_query]
+    if general:
+        search += " from " + _join_list([esc(d) for d in general])
+    if queries and (general or not pubmed_query):
         search += ", using the search strings " + "; ".join(f"‘{esc(q)}’" for q in queries)
     search += ". "
+    if pubmed_query:
+        search += f"PubMed contributed results for ‘{esc(pubmed_query)}’. "
     if not databases:
         search += "The databases searched were not recorded for this draft. "
     if screened:
@@ -1090,7 +1094,7 @@ def _methods_html(
         n_full_cited=n_full_cited, n_retracted=n_retracted,
     )
     return (
-        '<section class="back-section">\n<h2>Methods</h2>\n'
+        '<section class="back-section" id="methods">\n<h2>Methods</h2>\n'
         f'<p><span class="run-in">Search strategy.</span> {parts["search"]}</p>\n'
         f'<p><span class="run-in">Evidence handling.</span> {parts["handling"]}</p>\n'
         f'<p><span class="run-in">Generation.</span> {parts["generation"]}</p>\n</section>'
@@ -1534,7 +1538,7 @@ def _briefing_body_html(
     list_tag = "ol" if structured else "ul"
     findings_html = (
         f'<section class="key-points findings{" structured" if structured else ""}">\n'
-        '<h2>What the evidence shows</h2>\n'
+        '<h2 id="findings">What the evidence shows</h2>\n'
         f'{note_html}<{list_tag}>\n' + "\n".join(items_html) + f'\n</{list_tag}>\n</section>'
         if items_html else ""
     )
@@ -1770,6 +1774,9 @@ def render_article(
             disclaimer=_disclaimer_html(topic, article, cited),
             disclosure_banner=html.escape(_disclosure_banner(cited)),
             head_script=_HEAD_SCRIPT if standalone else "",
+            reader_nav=('<nav class="reader-nav" aria-label="In this briefing">'
+                        + ('<a href="#findings">Findings</a>' if 'id="findings"' in body_html else "")
+                        + '<a href="#methods">Methods</a><a href="#references">References</a></nav>'),
             toolbar=_TOOLBAR if standalone else "",
             foot_script=_FOOT_SCRIPT if standalone else "",
         ).replace("__STYLE__", _CSS)
@@ -1840,6 +1847,12 @@ _CSS = """
     font-family: -apple-system, "Segoe UI", Helvetica, Arial, sans-serif;
   }
 
+  .reader-nav { display: flex; flex-wrap: wrap; gap: .25rem 1.25rem; border-block: 1px solid var(--rule); }
+  .reader-nav a { display: inline-flex; align-items: center; min-height: 44px; font: 600 .9rem system-ui; color: var(--link); }
+  a:focus-visible, button:focus-visible { outline: 2px solid var(--link); outline-offset: 3px; }
+  .answer-text, .findings li, .unknowns li { max-width: 60ch; }
+  :target { scroll-margin-top: .75rem; }
+  @media print { .reader-nav { display: none; } }
   /* ---- masthead ---------------------------------------------------- */
   header.masthead { border-top: 3px solid var(--ink); padding-top: 0.9rem; margin-bottom: 2rem; }
   .article-type {
@@ -2167,9 +2180,9 @@ _TEMPLATE = """<!DOCTYPE html>
     <p class="meta-line">{meta_line}</p>
     {subject_line}
 
-    {toolbar}
-
     {lead}
+    {reader_nav}
+    {toolbar}
   </header>
 
   {body}
@@ -2183,7 +2196,7 @@ _TEMPLATE = """<!DOCTYPE html>
   {glossary}
 
   <section class="refs">
-    <h2>References</h2>
+    <h2 id="references">References</h2>
     <ol>
       {references}
     </ol>
