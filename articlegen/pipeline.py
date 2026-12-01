@@ -890,9 +890,10 @@ def generate_draft(
     if card_pico:
         log("Idea card names: " + ", ".join(card_pico))
     log(f"Planning search queries for: {topic}")
+    source_queries = {}
     queries, core_entity = plan_queries(
         topic, model=model, api_key=api_key, search_terms=supplied,
-        pico=card_pico, log=log,
+        pico=card_pico, log=log, source_queries=source_queries,
     )
     log("Queries: " + "; ".join(queries) + (f"  (core: {core_entity})" if core_entity else ""))
 
@@ -906,7 +907,7 @@ def generate_draft(
     papers = gather_evidence(
         queries, max_papers=max_papers, topic=topic, core_entity=core_entity,
         log=log, outcomes=outcomes, exhausted=exhausted,
-        patient=not hosted,
+        patient=not hosted, pubmed_query=source_queries.get("pubmed", ""),
     )
     if not papers:
         failures = [o for o in outcomes if o["error"]]
@@ -1140,6 +1141,7 @@ def generate_draft(
     provenance = {
         "queries": queries,
         "core_entity": core_entity,
+        "pubmed_query": source_queries.get("pubmed", ""),
         "databases": databases,
         "model": resolve_provider(model, api_key)[1],
         "date": _au_date(),
@@ -1352,6 +1354,7 @@ def refresh_draft(
     records = gather_evidence(
         queries, max_papers=max_papers, topic=draft.topic,
         core_entity=core_entity, log=log, outcomes=outcomes,
+        pubmed_query=draft.provenance.get("pubmed_query", ""),
     )
     if not records:
         failures = [o for o in outcomes if o["error"]]

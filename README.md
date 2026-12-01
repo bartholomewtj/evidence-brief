@@ -42,7 +42,7 @@ You pick the question. Everything between that and the page is `generate_draft()
 
 1. **Pre-flight.** Probe the scholarly APIs. If every source is down, stop before the first paid model call.
 2. **Plan queries.** The model turns the question into 2–4 search strings. Terms from the idea card are kept, not replaced. PICO fields (population, intervention, comparator, outcome) reach the planner and the curator.
-3. **Search.** Semantic Scholar, OpenAlex, Europe PMC, arXiv. Abstracts only at this stage. Deduped, ranked, capped at about 40. arXiv is queried last so a journal version wins over its preprint.
+3. **Search.** Semantic Scholar, OpenAlex, Europe PMC, arXiv. Biomedical questions also get one focused PubMed query through paperfetch. Methods records that query when PubMed contributes candidates. Abstracts only at this stage. Deduped, ranked, capped at about 40. arXiv is queried last so a journal version wins over its preprint.
 4. **Label.** Each paper is `direct`, `related`, or `tangential`. Before writing, the same model labels each shown source's study design from its abstract (the title/index-metadata regex is the fallback). Empty labels stop the run — no writing, no full text. Retracted records never reach the writer; Methods names them.
 5. **Widen the pool.** One hop through the reference lists of the top direct reviews, plus landmark papers named in those abstracts. New records are labelled too, so they can be read in full later.
 6. **Write from abstracts.** A structured briefing: the verdict first, then 3–6 findings that each bring together every cited study bearing on one outcome, graded GRADE-style (high, moderate, low, very low). Cite at most `min(12, direct + 2)` sources, never fewer than 5 unless the pool is smaller.

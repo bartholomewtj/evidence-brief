@@ -88,13 +88,18 @@ _QUERY_SCHEMA = {
     "type": "object",
     "properties": {
         "queries": {"type": "array", "items": {"type": "string"}},
+        "pubmed_query": {
+            "type": "string",
+            "description": "One focused PubMed search for a biomedical or public-health "
+            "question. Use an empty string for other domains.",
+        },
         "core_entity": {
             "type": "string",
             "description": "The single most specific subject that a source must address to be "
             "directly on-topic (e.g. 'schizophrenia', 'gravity batteries').",
         },
     },
-    "required": ["queries", "core_entity"],
+    "required": ["queries", "core_entity", "pubmed_query"],
     "additionalProperties": False,
 }
 
@@ -706,6 +711,24 @@ Do not reuse a phrase from `answer` in a finding.
 
 SYNTHESIS — how to build `findings`:
 
+Before drafting, match each outcome in the question to its most direct
+comparison. Track the arms, background treatment or policy, measurement,
+follow-up and uncertainty together. Select the first-hand result that could
+change the reader's conclusion. Lead the reading list with the paper whose actual
+results best support that verdict. A protocol or descriptive abstract cannot
+carry an outcome. Where exposure varies, report whether the measured outcome
+tracks that variation, distinguishing such associations from causal tests.
+Compare two sources within a finding where they answer the same question:
+explain which result deserves more weight and why. Preserve the key estimate
+and cut incidental figures before they crowd out that interpretation.
+Give absolute rates in both groups when the
+source supplies them. Distinguish observed outcomes from self-report.
+An unchanged outcome, an unmeasured outcome and an inconclusive comparison
+require different wording. Retain important trade-offs even if they qualify
+the headline. Verify a review's overlap with a trial before asserting it.
+For every gap or certainty reason, check that the cited material supports the
+premise. Do not infer the width of an interval that was never reported.
+
 - One finding per outcome or theme that matters for the question: the main \
 effect first, then its size and durability, harms or unintended effects, the \
 populations or settings where it differs, and anything that contradicts it. \
@@ -1162,11 +1185,17 @@ def plan_queries(
     *,
     search_terms: list[str] | None = None,
     pico: dict | None = None,
+    source_queries: dict | None = None,
     log: Callable[[str], None] = lambda msg: None,
 ) -> tuple[list[str], str]:
     """Turn the topic into scholarly queries and identify its core on-topic entity."""
     supplied = clean_search_terms(search_terms)
     pico_block = format_pico(pico)
+
+    def save_pubmed(result):
+        if source_queries is not None and isinstance(result.get("pubmed_query"), str):
+            source_queries["pubmed"] = result["pubmed_query"].strip()
+
     if not supplied:
         result = generate_json(
             (
@@ -1185,6 +1214,7 @@ def plan_queries(
             api_key=api_key,
         )
         queries = (result.get("queries") or [])[:MAX_PLANNED_QUERIES]
+        save_pubmed(result)
         core_entity = (result.get("core_entity") or "").strip()
         if queries and query_routes(queries) <= 1:
             log(f"Planned queries are near-duplicates ({query_routes(queries)} route); requesting one distinct extra query")
@@ -1275,6 +1305,7 @@ def plan_queries(
         model=model,
         api_key=api_key,
     )
+    save_pubmed(result)
     queries = list(supplied)
     seen_lower = {s.lower() for s in queries}
 

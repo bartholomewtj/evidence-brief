@@ -48,6 +48,7 @@ DATABASE_NAMES = {
     "openalex": "OpenAlex",
     "europe_pmc": "Europe PMC",
     "arxiv": "arXiv",
+    "pubmed": "PubMed",
 }
 
 # Identify ourselves rather than sending requests' default
@@ -953,6 +954,39 @@ def search_europe_pmc(query: str, limit: int = 15) -> list[Paper]:
             )
         )
     return papers
+
+
+def search_pubmed(query: str, limit: int = 25) -> list[Paper]:
+    rows = paperfetch.pubmed_records(query, limit)
+    papers = {}
+    for row in rows:
+        pmid = str(row.get("pmid") or "")
+        if pmid.isdigit() and row.get("title") and row.get("abstract"):
+            papers[pmid] = Paper(
+                title=row["title"], abstract=row["abstract"], doi=row.get("doi") or "",
+                pmcid=row.get("pmcid") or "", venue=row.get("source") or "",
+                source="PubMed", url=f"https://pubmed.ncbi.nlm.nih.gov/{pmid}/",
+            )
+    if papers:
+        # One batch supplies authors, date, citation count and publication type
+        # for ranking. Keep NCBI's order and its abstracts if the mirror is down.
+        ids = " OR ".join(f"EXT_ID:{pmid}" for pmid in papers)
+        try:
+            metadata = search_europe_pmc(f"SRC:MED AND ({ids})", len(papers))
+        except (SearchFailure, requests.RequestException, ValueError):
+            return _ShortLived(papers.values())
+        for record in metadata:
+            pmid = record.url.rsplit("/", 1)[-1]
+            if pmid in papers:
+                paper = papers[pmid]
+                _merge_duplicate(paper, record)
+                paper.is_open_access = record.is_open_access
+                # Both copies are the same MEDLINE record, not a preprint and
+                # its published version, so `_merge_duplicate`'s never-OR rule
+                # for the preprint flag does not apply here.
+                paper.is_preprint |= record.is_preprint
+                paper.is_retracted |= "retracted publication" in record.publication_types
+    return list(papers.values())
 
 
 # arXiv asks callers to leave three seconds between requests. Nothing enforces
@@ -1976,10 +2010,18 @@ def _cache_get(key: tuple[str, str, int]) -> tuple[list[Paper], str] | None:
     return list(papers), error
 
 
+class _ShortLived(list):
+    """Search results that are usable now but should not be kept for a day.
+
+    `search_pubmed` returns one when its metadata lookup failed: the records
+    lack authors, year and open-access status, so they get the failure TTL.
+    """
+
+
 def _cache_put(key: tuple[str, str, int], papers: list[Paper], error: str) -> None:
     if _CACHE_TTL <= 0:
         return
-    ttl = _CACHE_FAILURE_TTL if error else _CACHE_TTL
+    ttl = _CACHE_FAILURE_TTL if error or isinstance(papers, _ShortLived) else _CACHE_TTL
     with _cache_open():
         _search_cache[key] = (time.time() + ttl, list(papers), error)
         if len(_search_cache) > _CACHE_MAX_ENTRIES:
@@ -2039,6 +2081,11 @@ def _merge_duplicate(kept: Paper, dup: Paper) -> None:
     """
     if dup.pmcid and not kept.pmcid:
         kept.pmcid, kept.is_open_access = dup.pmcid, dup.is_open_access
+    elif dup.pmcid and dup.pmcid == kept.pmcid:
+        # Same PMC copy. A record that carries the PMCID without the flag
+        # (PubMed when its metadata lookup failed) must not hide that the
+        # other source found it open access.
+        kept.is_open_access = kept.is_open_access or dup.is_open_access
     if dup.abstract and not kept.abstract:
         kept.abstract = dup.abstract
     if dup.citation_count > kept.citation_count:
@@ -2452,6 +2499,7 @@ def gather_evidence(
     patient: bool = True,
     exhausted: set[str] | None = None,
     stop_when_any: bool = False,
+    pubmed_query: str = "",
 ) -> list[Paper]:
     """Run every query against every source, dedupe, and return the best candidates,
     ranked by a blend of topic relevance, citations, and recency.
@@ -2490,7 +2538,19 @@ def gather_evidence(
     # Semantic Scholar's keyless tier currently 429s on every call.
     exhausted = set() if exhausted is None else exhausted
 
-    for query in queries:
+    providers = (("semantic_scholar", search_semantic_scholar), ("openalex", search_openalex),
+                 ("europe_pmc", search_europe_pmc), ("arxiv", search_arxiv))
+    batches = [(query, providers) for query in queries]
+    if pubmed_query:
+        # Run this published-record pass first, ahead of every provider, so the
+        # DOI/title merge keeps the MEDLINE record (NCBI's abstract and PMCID)
+        # over any other copy, and above all over a matching preprint.
+        batch = (pubmed_query, (("pubmed", search_pubmed),))
+        if stop_when_any:
+            batches.append(batch)
+        else:
+            batches.insert(0, batch)
+    for query, providers in batches:
         # Keys are explicit rather than derived from `search.__name__`: the name
         # is not a stable identity (a replaced function reports whatever it is
         # called, and two lambdas are both `<lambda>`), and these keys index
@@ -2503,10 +2563,7 @@ def gather_evidence(
         # last means the peer-reviewed record is the one kept, with the
         # preprint discarded as its duplicate — the wrong way round would cite
         # preprints for work that has since appeared in a journal.
-        for name, search in (("semantic_scholar", search_semantic_scholar),
-                             ("openalex", search_openalex),
-                             ("europe_pmc", search_europe_pmc),
-                             ("arxiv", search_arxiv)):
+        for name, search in providers:
             # The cache is consulted before the exhausted set, not after: a hit
             # costs nothing and carries no risk of deepening a throttle, so a
             # source that has already refused this run can still contribute

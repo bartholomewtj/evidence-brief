@@ -37,7 +37,7 @@ RUN pip install --no-cache-dir "typesafe-sdk>=0.6"
 # the private `papers` (paperfetch) that articlegenerator's CLAUDE.md protects.
 RUN apt-get update \
     && apt-get install -y --no-install-recommends git \
-    && pip install --no-cache-dir "paperfetch-oa @ git+https://github.com/bartholomewtj/paperfetch-oa.git@main" \
+    && pip install --no-cache-dir "paperfetch-oa @ git+https://github.com/bartholomewtj/paperfetch-oa.git@0f40f1482d470e9bde4bb1f2cbff83a5d6f02dea" \
     && apt-get purge -y --auto-remove git \
     && rm -rf /var/lib/apt/lists/*
 
