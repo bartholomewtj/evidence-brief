@@ -27,7 +27,7 @@
         "id": "evidence-expansion",
         "label": "Evidence expansion",
         "focus": ["gather", "curate", "expand", "fulltext"],
-        "note": "Four APIs, then snowball and named sources, then cited open-access full text."
+        "note": "Four APIs plus PubMed for biomedical questions, then snowball and named sources, then cited open-access full text."
       },
       {
         "id": "honesty-gates",

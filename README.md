@@ -40,9 +40,9 @@ You pick the question. Everything between that and the page is `generate_draft()
 
 *[Open the interactive diagram](https://bartholomewtj.github.io/evidence-brief/docs/pipeline.html)* — pan, zoom, and three views: the happy path, how the paper pool grows, and where a run stops.
 
-1. **Pre-flight.** Probe the scholarly APIs. If every source is down, stop before the first paid model call.
+1. **Pre-flight.** Probe the four general scholarly APIs (PubMed is not one of them). If every one is down, stop before the first paid model call.
 2. **Plan queries.** The model turns the question into 2–4 search strings. Terms from the idea card are kept, not replaced. PICO fields (population, intervention, comparator, outcome) reach the planner and the curator.
-3. **Search.** Semantic Scholar, OpenAlex, Europe PMC, arXiv. Biomedical questions also get one focused PubMed query through paperfetch. Methods records that query when PubMed contributes candidates. Abstracts only at this stage. Deduped, ranked, capped at about 40. arXiv is queried last so a journal version wins over its preprint.
+3. **Search.** Semantic Scholar, OpenAlex, Europe PMC, arXiv. For a biomedical question the planner also writes one focused PubMed query, run through paperfetch (the `papers` CLI; the hosted image pins the public paperfetch-oa). One batched Europe PMC lookup by PMID adds authors, year, citations and open-access status; if it fails, the bare records are used but cached for only two minutes. Methods records the PubMed query when it contributes candidates, and a manifest refresh reruns it. Abstracts only at this stage. Deduped (first copy wins), ranked, capped at about 40. PubMed runs first so the MEDLINE record is the one kept; arXiv runs last so a journal version wins over its preprint.
 4. **Label.** Each paper is `direct`, `related`, or `tangential`. Before writing, the same model labels each shown source's study design from its abstract (the title/index-metadata regex is the fallback). Empty labels stop the run — no writing, no full text. Retracted records never reach the writer; Methods names them.
 5. **Widen the pool.** One hop through the reference lists of the top direct reviews, plus landmark papers named in those abstracts. New records are labelled too, so they can be read in full later.
 6. **Write from abstracts.** A structured briefing: the verdict first, then 3–6 findings that each bring together every cited study bearing on one outcome, graded GRADE-style (high, moderate, low, very low). Cite at most `min(12, direct + 2)` sources, never fewer than 5 unless the pool is smaller.
@@ -61,6 +61,7 @@ Two human gates: pick the question, read the page. Nothing in between asks you.
 |---|---|
 | Title (the question), the answer with its verdict first, an overall certainty grade, 3–6 synthesised findings (claim, evidence, certainty), unknowns, three papers to open with a reason each | the model, from the papers it was shown |
 | Superscript Vancouver citations, reference list with DOIs | numbered from the records |
+| Section links (Findings, Methods, References), a 60-character measure, keyboard focus that follows a jump, including inside the site's reader | fixed |
 | **Methods** — search actually run, how deeply each source was read, which bits were model vs deterministic | derived from the run, never hardcoded |
 | **Table 1** — design, n, registration, funding, relevance, read depth | the records |
 | **Fig. 1** — study designs (or years) in the cited set | the records |
