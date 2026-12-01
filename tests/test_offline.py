@@ -6789,6 +6789,12 @@ def test_draft_runs_as_a_polled_job() -> None:
         finally:
             web.MAX_RUNNING_JOBS = real_max
     finally:
+        # A job reports "done" before its thread writes the run line. Wait for
+        # the threads, or a late line lands in a later test's patched stderr.
+        import threading
+        for thread in threading.enumerate():
+            if thread.name.startswith("draft-"):
+                thread.join(timeout=5)
         web.produce_draft, web.gallery.append_run = real_produce, real_append
 
     page = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
@@ -7269,7 +7275,14 @@ def test_every_endpoint_logs_one_run_line() -> None:
     from articlegen import gallery, web
     from articlegen.pipeline import NoPapersFound
 
+    import shutil
+    import tempfile
+
     saved_env = {k: os.environ.get(k) for k in ("ARTICLEGEN_ANALYTICS_GIST", "ARTICLEGEN_PUBLIC_OPENROUTER_KEY", "OPENROUTER_API_KEY", "ANTHROPIC_API_KEY")}
+    # The successful draft requests run in local mode, which writes the draft
+    # and rebuilds the queue index. Keep those writes out of the repo's drafts/.
+    saved_drafts_dir = web.DRAFTS_DIR
+    web.DRAFTS_DIR = tempfile.mkdtemp(prefix="articlegen-test-drafts-")
     try:
         os.environ.pop("ARTICLEGEN_ANALYTICS_GIST", None)
         os.environ.pop("ARTICLEGEN_PUBLIC_OPENROUTER_KEY", None)
@@ -7409,6 +7422,8 @@ def test_every_endpoint_logs_one_run_line() -> None:
         check("gallery GET method == 'GET'", lines[0]["method"] == "GET")
         check("gallery GET items == 2", lines[0]["items"] == 2)
     finally:
+        shutil.rmtree(web.DRAFTS_DIR, ignore_errors=True)
+        web.DRAFTS_DIR = saved_drafts_dir
         for k, v in saved_env.items():
             if v is None:
                 os.environ.pop(k, None)
