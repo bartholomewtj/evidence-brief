@@ -158,10 +158,22 @@ def _run(
     )
 
 
+# paperfetch makes two NCBI requests per search (esearch, then efetch).
+PUBMED_TIMEOUT = 30
+
+
 def pubmed_records(query: str, limit: int) -> list[dict]:
     """Run the public or private paperfetch search CLI with its usual environment."""
     cmd = _command() or [sys.executable, "-m", "papers"]
-    proc = _run(cmd + ["search", query, "--limit", str(min(limit, 100))], timeout=20)
+    # `--` so a query starting with "-" is not read as an option. The errors
+    # name no argv: they reach outcome records and user-facing messages.
+    try:
+        proc = _run(cmd + ["search", "--limit", str(min(limit, 100)), "--", query],
+                    timeout=PUBMED_TIMEOUT)
+    except subprocess.TimeoutExpired:
+        raise ValueError("PubMed search timed out") from None
+    except OSError:
+        raise ValueError("PubMed search unavailable via the configured papers CLI") from None
     if proc.returncode:
         raise ValueError("PubMed search unavailable via the configured papers CLI")
     rows = json.loads(proc.stdout)["results"]

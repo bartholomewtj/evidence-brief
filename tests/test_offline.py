@@ -6615,6 +6615,51 @@ def test_pubmed_discovery() -> None:
     check("Unavailable PubMed is recorded separately from zero matches",
           not missing and outcomes[0]["error"] == "unavailable")
 
+    # Review of #271: a failed metadata lookup left a PMCID-bearing record
+    # closed-access for a day, hiding the general Europe PMC copy's flag.
+    with_pmc = [{"pmid": "21", "title": "Open trial", "abstract": "Result", "pmcid": "PMC9"}]
+    open_copy = sources.Paper(title="Open trial", abstract="Result", pmcid="PMC9",
+                              is_open_access=True, source="Europe PMC")
+    with patch.object(sources.paperfetch, "pubmed_records", return_value=with_pmc), patch.object(
+            sources, "search_europe_pmc", side_effect=sources.SearchFailure("429")):
+        bare = sources.search_pubmed("trial", 5)
+    check("an un-enriched PubMed result is cached only briefly",
+          isinstance(bare, sources._ShortLived) and len(bare) == 1)
+    sources._merge_duplicate(bare[0], open_copy)
+    check("a same-PMCID duplicate carries its open-access flag over", bare[0].is_open_access)
+    closed = sources.Paper(title="t", abstract="a", pmcid="PMC9", is_open_access=True)
+    sources._merge_duplicate(closed, sources.Paper(title="t", abstract="a", pmcid="PMC9"))
+    check("and a duplicate never clears it", closed.is_open_access)
+
+    from articlegen import pipeline
+    saved_ok, saved_probe = pipeline._sources_last_ok, os.environ.pop("ARTICLEGEN_SOURCE_PROBE", None)
+    pipeline._sources_last_ok = 0.0
+    try:
+        with patch.object(pipeline, "gather_evidence", return_value=[]) as probe, \
+                patch.object(pipeline, "_sources_last_fail", (0.0, "")):
+            pipeline._preflight_sources("topic", lambda m: None)
+        check("pre-flight does not count PubMed as a general source answering",
+              not probe.call_args.kwargs.get("pubmed_query"))
+    finally:
+        pipeline._sources_last_ok = saved_ok
+        if saved_probe is not None:
+            os.environ["ARTICLEGEN_SOURCE_PROBE"] = saved_probe
+
+    from articlegen import paperfetch
+    import subprocess
+    with patch.object(paperfetch, "_run", side_effect=subprocess.TimeoutExpired(["papers", "q"], 30)):
+        try:
+            paperfetch.pubmed_records("secret query", 5)
+            message = ""
+        except ValueError as exc:
+            message = str(exc)
+    check("a PubMed timeout is a clean error that names no argv",
+          message == "PubMed search timed out")
+    with patch.object(paperfetch, "_run") as run:
+        run.return_value.returncode, run.return_value.stdout = 0, '{"results": []}'
+        paperfetch.pubmed_records("-dash query", 5)
+    check("the query follows `--`", run.call_args.args[0][-2:] == ["--", "-dash query"])
+
 
 def test_display_item_placement() -> None:
     """Display items interleave with the body and every one is emitted exactly once."""
