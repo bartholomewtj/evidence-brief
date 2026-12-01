@@ -868,6 +868,15 @@ OPENROUTER_REASONING_DEEP_OUTPUT = 64000
 OPENROUTER_REASONING_OUTPUT = 16000
 
 
+ANTHROPIC_ROUTES = ("anthropic", "google-vertex")
+
+
+def _openrouter_effort() -> str:
+    """`ARTICLEGEN_OPENROUTER_EFFORT` (low/medium/high), or "" for the default."""
+    effort = os.environ.get("ARTICLEGEN_OPENROUTER_EFFORT", "").strip().lower()
+    return effort if effort in ("low", "medium", "high") else ""
+
+
 def _openrouter_provider_routing(model: str) -> dict:
     """Which upstream endpoints OpenRouter may serve this model from.
 
@@ -879,16 +888,21 @@ def _openrouter_provider_routing(model: str) -> dict:
     the workspace behind it returns `400 structured_outputs not supported in
     your workspace` (issue #81).
 
-    So Anthropic slugs are pinned to Anthropic's own endpoint, out of the nine
-    that re-sell them. That is where structured outputs is GA rather than beta
-    or workspace-gated, and where the refusal and thinking semantics match the
+    So Anthropic slugs prefer Anthropic's own endpoint, out of the nine that
+    re-sell them. That is where structured outputs is GA rather than beta or
+    workspace-gated, and where the refusal and thinking semantics match the
     direct Anthropic path — so the handling added for #79 behaves identically
-    on both. Everything else keeps open routing, where competing providers are
-    the point and the advertised capability is trustworthy enough.
+    on both. Google Vertex is the one fallback. An account that requires zero
+    data retention excludes Anthropic's endpoint, and pinned to it alone every
+    hosted draft stopped at curation with "ZDR violation" (1 Dec 2026). Vertex
+    passes ZDR and honours structured outputs for Sonnet 5.5 and Haiku 5.5.
+    Everything else keeps open routing, where competing providers are the
+    point and the advertised capability is trustworthy enough.
     """
     routing = {"require_parameters": True}
     if model.startswith("anthropic/"):
-        routing["only"] = ["anthropic"]
+        routing["order"] = list(ANTHROPIC_ROUTES)
+        routing["only"] = list(ANTHROPIC_ROUTES)
     return routing
 
 
@@ -900,7 +914,9 @@ def _openrouter_max_tokens(model: str, deep: bool) -> int:
     new one should get the headroom without an edit here. Anything else keeps
     the conservative pair, which fits inside Llama 3.3 70B's 16,384 ceiling.
     """
-    if model.startswith("anthropic/"):
+    if model.startswith("anthropic/") or _openrouter_effort():
+        # A model asked for an explicit reasoning effort thinks inside the
+        # same budget, so it gets the same headroom.
         return OPENROUTER_REASONING_DEEP_OUTPUT if deep else OPENROUTER_REASONING_OUTPUT
     return OPENROUTER_DEEP_OUTPUT if deep else OPENROUTER_OUTPUT
 
@@ -942,6 +958,8 @@ def _openrouter_generate(
         "temperature": 0.2,
         "max_tokens": _openrouter_max_tokens(model, deep),
     }
+    if _openrouter_effort():
+        payload["reasoning"] = {"effort": _openrouter_effort()}
 
     def _post(body):
         return requests.post(
