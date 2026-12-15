@@ -100,7 +100,7 @@ _PAPERS_KEYS = (
 
 def _user_env(name: str) -> str:
     """Windows User-environment value, or ""."""
-    if os.name != "nt":
+    if sys.platform != "win32":
         return ""
     try:
         import winreg
