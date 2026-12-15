@@ -44,6 +44,7 @@ ignore = [
 
 [tool.ruff.lint.isort]
 known-first-party = ["articlegen"]
+known-third-party = ["requests", "anthropic", "pytest"]
 
 [tool.mypy]
 python_version = "3.10"

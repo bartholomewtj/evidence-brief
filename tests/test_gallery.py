@@ -19,6 +19,7 @@ def test_visitor_gallery() -> None:
     from unittest.mock import patch
 
     import requests
+
     from articlegen import gallery, web
 
     check("empty html is refused", gallery.validate_html("") is not None)

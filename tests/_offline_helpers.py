@@ -90,6 +90,7 @@ def _capture_openrouter(
 ) -> list[dict[str, Any]]:
     """Run `_openrouter_generate` against a fake transport; return sent payloads."""
     import requests
+
     from articlegen import llm
 
     sent: list[dict[str, Any]] = []

@@ -390,6 +390,7 @@ def test_every_provider_reports_what_it_sent() -> None:
     import subprocess
 
     import requests
+
     from articlegen import llm
 
     check("a prompt's size is reported in both units", llm._prompt_size("x" * 4000) == "chars=4000 ~tok=1000")
