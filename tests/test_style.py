@@ -704,3 +704,63 @@ def test_density_thresholds_are_documented_against_the_corpus() -> None:
         "recorded stats still match a fresh run",
         round(report["stats"]["passive_ratio"], 3) == entry["measured"]["passive_ratio"],
     )
+
+
+def test_issue_order_is_pinned() -> None:
+    """The report lists issues in a fixed order: per block, in prose order, then whole-article.
+
+    Within a block the register rules run in a fixed sequence (punctuation,
+    second person, contractions, boosters, proof claims, clinical directives,
+    first person, wordiness, long sentences); the density and substance rules
+    follow. Revision briefs and the manifest's `style_report` read in this
+    order, so a refactor of `check_style` must not reshuffle it.
+    """
+    from articlegen.style import check_style
+
+    long_tail = ", ".join(f"cohort {n} of shift workers in hospital settings" for n in range(1, 9))
+    article = {
+        "form": "review",
+        "question": "Does night shift work raise cardiovascular risk?",
+        "answer": "Why does this matter? Night work clearly proves harm! It doesn't vary by sex [1, 2].",
+        "findings": [
+            {
+                "claim": "Risk rose [1].",
+                "evidence": "The cohort reported a 12% rise in events.",
+                "certainty": "low",
+            },
+        ],
+        "sections": [
+            {
+                "heading": "Introduction",
+                "paragraphs": [
+                    "You should note that exposure should be titrated upward each week [1, 2]. "
+                    "In our view we believe the trials were dramatically positive [1, 3]. "
+                    "In order to assess this, the studies were reviewed in detail [2, 4]. "
+                    f"The reviews pooled {long_tail} [3, 4]."
+                ],
+            }
+        ],
+    }
+    order = [(i["rule"], i["severity"], i["where"]) for i in check_style(article, direct_sources=4)["issues"]]
+    check(
+        "issues come out in the pinned order",
+        order
+        == [
+            ("rhetorical-question", "error", "answer"),
+            ("exclamation", "error", "answer"),
+            ("contraction", "error", "answer"),
+            ("booster", "error", "answer"),
+            ("overclaim", "error", "answer"),
+            ("second-person", "error", "Introduction"),
+            ("booster", "error", "Introduction"),
+            ("clinical-directive", "error", "Introduction"),
+            ("first-person", "error", "Introduction"),
+            ("wordiness", "warning", "Introduction"),
+            ("long-sentence", "warning", "Introduction"),
+            ("too-few-sections", "error", "whole article"),
+            ("under-length", "warning", "whole article"),
+            ("recycled-phrasing", "error", "whole article"),
+            ("bundled-citations", "error", "whole article"),
+            ("uncited-evidence", "error", "findings"),
+        ],
+    )
