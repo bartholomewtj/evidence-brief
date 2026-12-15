@@ -16,9 +16,41 @@ dependencies = [
 [project.optional-dependencies]
 # Opt-in TypeSafe Jev features (ARTICLEGEN_JEV / --jev). Nothing imports it otherwise.
 jev = ["typesafe-sdk>=0.6"]
+dev = [
+    "pytest>=8",
+    "ruff>=0.8",
+    "mypy>=1.11",
+]
 
 [project.scripts]
 articlegen = "articlegen.cli:main"
 
-[tool.setuptools]
-packages = ["articlegen"]
+[tool.setuptools.packages.find]
+include = ["articlegen*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+target-version = "py310"
+line-length = 110
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP"]
+ignore = [
+    "E501",  # line length enforced by ruff format; prose strings & regexes stay readable
+    "E731",  # concise lambda stubs and default callbacks
+]
+
+[tool.mypy]
+python_version = "3.10"
+warn_unused_ignores = true
+warn_redundant_casts = true
+no_implicit_optional = true
+check_untyped_defs = false
+namespace_packages = false
+exclude = ["^requests/"]
+
+[[tool.mypy.overrides]]
+module = ["requests", "requests.*", "typesafe_sdk", "typesafe_sdk.*"]
+ignore_missing_imports = true

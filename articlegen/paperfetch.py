@@ -19,7 +19,7 @@ import shlex
 import shutil
 import subprocess
 import sys
-from typing import Callable
+from collections.abc import Callable
 
 # Resolved once per process. shutil.which is a PATH walk and the pipeline asks
 # per paper. None means "not looked yet".
@@ -173,8 +173,7 @@ def pubmed_records(query: str, limit: int) -> list[dict]:
     # `--` so a query starting with "-" is not read as an option. The errors
     # name no argv: they reach outcome records and user-facing messages.
     try:
-        proc = _run(cmd + ["search", "--limit", str(min(limit, 100)), "--", query],
-                    timeout=PUBMED_TIMEOUT)
+        proc = _run(cmd + ["search", "--limit", str(min(limit, 100)), "--", query], timeout=PUBMED_TIMEOUT)
     except subprocess.TimeoutExpired:
         raise ValueError("PubMed search timed out") from None
     except OSError:
@@ -252,7 +251,7 @@ def _text_from_record(
         return "", status
 
     try:
-        with open(path, "r", encoding="utf-8", errors="ignore") as f:
+        with open(path, encoding="utf-8", errors="ignore") as f:
             return f.read(), status
     except OSError as exc:
         if callable(log):
@@ -297,8 +296,7 @@ def _try_batch(
         if records:
             if callable(log):
                 log(f"  papers batch timed out after {len(records)}/{len(dois)}")
-            pairs = [_text_from_record(record, doi, log)
-                     for doi, record in zip(dois, records)]
+            pairs = [_text_from_record(record, doi, log) for doi, record in zip(dois, records, strict=False)]
             pairs.extend([("", "")] * (len(dois) - len(pairs)))
             return pairs
         if callable(log):
@@ -315,12 +313,10 @@ def _try_batch(
     if records is None:
         return None
     if len(records) == len(dois):
-        return [_text_from_record(record, doi, log)
-                for doi, record in zip(dois, records)]
+        return [_text_from_record(record, doi, log) for doi, record in zip(dois, records, strict=True)]
     # New papers prints one config_error JSON line for the whole batch
     # (missing mailto, empty stdin) and exits 1. That is not an old CLI.
-    if (len(records) == 1
-            and records[0].get("status") == "config_error"):
+    if len(records) == 1 and records[0].get("status") == "config_error":
         status = "config_error"
         if callable(log):
             reason = records[0].get("reason") or status
@@ -358,12 +354,9 @@ def fetch_many_via_papers(
                 log("  papers: older CLI (no batch/stdin); fetching one DOI at a time")
 
     if results is None:
-        results = [
-            fetch_via_papers_with_status(doi, timeout=timeout, log=log)
-            for doi in dois
-        ]
+        results = [fetch_via_papers_with_status(doi, timeout=timeout, log=log) for doi in dois]
 
-    _BATCH_CACHE = {doi: pair for doi, pair in zip(dois, results)}
+    _BATCH_CACHE = {doi: pair for doi, pair in zip(dois, results, strict=True)}
     return results
 
 

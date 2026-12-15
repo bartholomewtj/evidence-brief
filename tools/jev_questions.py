@@ -16,18 +16,16 @@ import json
 import os
 import sys
 import time
-from collections import Counter
 from datetime import datetime, timezone
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(_HERE))
 sys.path.insert(0, _HERE)
 
-from typesafe_sdk import Choice, Noul, Score, TypeSafeClient  # noqa: E402
-
-from articlegen.pipeline import Draft  # noqa: E402
 import jev_bakeoff as jb  # noqa: E402
-from claim_probe import DEFAULT_MANIFEST, pairs, score as score_claims  # noqa: E402
+from claim_probe import DEFAULT_MANIFEST, pairs  # noqa: E402
+from claim_probe import score as score_claims  # noqa: E402
+from typesafe_sdk import Choice, Noul, Score, TypeSafeClient  # noqa: E402
 
 RESULTS_PATH = os.path.join(_HERE, "jev_questions_results.json")
 PRIOR_PATH = os.path.join(_HERE, "jev_bakeoff_results.json")
@@ -242,9 +240,7 @@ def _gate_summary(ref: dict[int, str], got: dict[int, str]) -> dict:
         "toward_related": g["toward_related"],
         "away_related": g["away_related"],
         "disagreements": [
-            {"i": i, "opus": ref[i], "jev": got[i]}
-            for i in sorted(set(ref) & set(got))
-            if ref[i] != got[i]
+            {"i": i, "opus": ref[i], "jev": got[i]} for i in sorted(set(ref) & set(got)) if ref[i] != got[i]
         ],
     }
 
@@ -313,9 +309,13 @@ def _run(client, draft, papers, recs, labels, prior, opus, old_jev, old_claims) 
             raw.append({"i": i, "payload": payload, "label": labels_out[i]})
         sec = time.perf_counter() - t0
         summary = _gate_summary(opus, labels_out)
-        summary.update(seconds=round(sec, 2), tokens_in=tin, tokens_out=tout,
-                       est_usd=round(jb._usage_cost(tin, tout, (0.042, 0.0)), 6),
-                       raw=raw)
+        summary.update(
+            seconds=round(sec, 2),
+            tokens_in=tin,
+            tokens_out=tout,
+            est_usd=round(jb._usage_cost(tin, tout, (0.042, 0.0)), 6),
+            raw=raw,
+        )
         out["curation"][name] = summary
         flag = "PASS" if summary["critical_ok"] else "FAIL"
         print(
@@ -332,7 +332,9 @@ def _run(client, draft, papers, recs, labels, prior, opus, old_jev, old_claims) 
     # Baseline from the bakeoff (no new call)
     base = _gate_summary(opus, old_jev)
     out["curation"]["baseline_choice_short_topic"] = {
-        **base, "seconds": None, "note": "from 10-run bakeoff, short topic only",
+        **base,
+        "seconds": None,
+        "note": "from 10-run bakeoff, short topic only",
     }
     print(
         f"  {'baseline_choice_short_topic':<28} {base['agree']}/{base['n']}  "
@@ -343,19 +345,20 @@ def _run(client, draft, papers, recs, labels, prior, opus, old_jev, old_claims) 
 
     run_per_paper(
         "choice_full_question",
-        {"relevance": Choice(
-            instructions=(
-                "The briefing question is `question`. How directly does SOURCE "
-                "(`paper.title` + `paper.abstract`) address that exact question? "
-                "Judge the study itself, not how famous it is."
-            ),
-            criteria=jb.CURATE_CRITERIA,
-        )},
+        {
+            "relevance": Choice(
+                instructions=(
+                    "The briefing question is `question`. How directly does SOURCE "
+                    "(`paper.title` + `paper.abstract`) address that exact question? "
+                    "Judge the study itself, not how famous it is."
+                ),
+                criteria=jb.CURATE_CRITERIA,
+            )
+        },
         lambda p: p["relevance"],
     )
     run_per_paper("strict_choice", {"relevance": CURATE_CHOICE_STRICT}, lambda p: p["relevance"])
-    run_per_paper("score_three_levels", {"relevance": CURATE_SCORE},
-                  lambda p: compose_score(p["relevance"]))
+    run_per_paper("score_three_levels", {"relevance": CURATE_SCORE}, lambda p: compose_score(p["relevance"]))
     run_per_paper(
         "noul_compose",
         CURATE_NOULS,
@@ -384,13 +387,19 @@ def _run(client, draft, papers, recs, labels, prior, opus, old_jev, old_claims) 
         got = {}
         for row in raw:
             got[row["i"]] = compose_noul(
-                row["payload"], t_shift=t_shift, t_bg=t_bg, t_same=t_same, t_out=t_out,
+                row["payload"],
+                t_shift=t_shift,
+                t_bg=t_bg,
+                t_same=t_same,
+                t_out=t_out,
             )
         g = _gate_summary(opus, got)
-        sweeps.append({
-            "thresholds": [t_shift, t_bg, t_same, t_out],
-            **{k: g[k] for k in ("agree", "n", "direct", "tangential", "critical_ok", "counts")},
-        })
+        sweeps.append(
+            {
+                "thresholds": [t_shift, t_bg, t_same, t_out],
+                **{k: g[k] for k in ("agree", "n", "direct", "tangential", "critical_ok", "counts")},
+            }
+        )
         print(
             f"    {t_shift}/{t_bg}/{t_same}/{t_out}  "
             f"agree {g['agree']}/{g['n']}  tang {g['tangential']}  "
@@ -420,10 +429,14 @@ def _run(client, draft, papers, recs, labels, prior, opus, old_jev, old_claims) 
                 )
             except Exception as exc:
                 print(f"      claim {rec['id']} {name} error: {type(exc).__name__}: {exc}"[:180], flush=True)
-                results.append({
-                    "id": rec["id"], "verdict": "error",
-                    "truncated": rec["truncated"], "excerpt_chars": rec["excerpt_chars"],
-                })
+                results.append(
+                    {
+                        "id": rec["id"],
+                        "verdict": "error",
+                        "truncated": rec["truncated"],
+                        "excerpt_chars": rec["excerpt_chars"],
+                    }
+                )
                 continue
             a_in, a_out = jb._jev_usage(resp)
             tin += a_in
@@ -438,16 +451,25 @@ def _run(client, draft, papers, recs, labels, prior, opus, old_jev, old_claims) 
                         "confidence": round(ans.confidence, 3),
                     }
             verdict = compose(payload)
-            results.append({
-                "id": rec["id"], "verdict": verdict, "payload": payload,
-                "truncated": rec["truncated"], "excerpt_chars": rec["excerpt_chars"],
-            })
+            results.append(
+                {
+                    "id": rec["id"],
+                    "verdict": verdict,
+                    "payload": payload,
+                    "truncated": rec["truncated"],
+                    "excerpt_chars": rec["excerpt_chars"],
+                }
+            )
         sec = time.perf_counter() - t0
         report = score_claims(labels, results)
         metrics = jb._claim_metrics(report)
-        metrics.update(seconds=round(sec, 2), tokens_in=tin, tokens_out=tout,
-                       est_usd=round(jb._usage_cost(tin, tout, (0.042, 0.0)), 6),
-                       results=results)
+        metrics.update(
+            seconds=round(sec, 2),
+            tokens_in=tin,
+            tokens_out=tout,
+            est_usd=round(jb._usage_cost(tin, tout, (0.042, 0.0)), 6),
+            results=results,
+        )
         out["claims"][name] = metrics
         print(
             f"  {name:<28} exact {metrics['exact']}/{metrics['n']}  "
@@ -460,7 +482,9 @@ def _run(client, draft, papers, recs, labels, prior, opus, old_jev, old_claims) 
 
     old_metrics = jb._claim_metrics(score_claims(labels, old_claims))
     out["claims"]["baseline_choice"] = {
-        **old_metrics, "seconds": None, "note": "from 10-run bakeoff run 1",
+        **old_metrics,
+        "seconds": None,
+        "note": "from 10-run bakeoff run 1",
     }
     print(
         f"  {'baseline_choice':<28} exact {old_metrics['exact']}/{old_metrics['n']}  "
@@ -469,8 +493,11 @@ def _run(client, draft, papers, recs, labels, prior, opus, old_jev, old_claims) 
         flush=True,
     )
 
-    run_claims("relation_choice", {"relation": CLAIM_RELATION},
-               lambda p: compose_claim_relation(p["relation"]["choice"]))
+    run_claims(
+        "relation_choice",
+        {"relation": CLAIM_RELATION},
+        lambda p: compose_claim_relation(p["relation"]["choice"]),
+    )
     run_claims(
         "noul_clause",
         CLAIM_UNSUPPORTED,

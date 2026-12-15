@@ -16,13 +16,30 @@ from __future__ import annotations
 import concurrent.futures as cf
 import os
 
+from common import (
+    FABLE,
+    HAIKU,
+    LUNA,
+    METER,
+    OPUS5,
+    OPUS55,
+    OUT,
+    choice,
+    grid,
+    jev,
+    load_draft,
+    load_json,
+    loo_tune,
+    noul,
+    pool_paths,
+    save_json,
+    short,
+    slug,
+    summary,
+)
 from typesafe_sdk import Choice, Noul
 
 from articlegen.writer import curate_sources
-
-from common import (FABLE, HAIKU, LUNA, METER, OPUS5, OPUS55, OUT, choice, grid,
-                    jev, load_draft, load_json, loo_tune, noul, pool_paths,
-                    save_json, short, slug, summary)
 
 LABELS = ("direct", "related", "tangential")
 PATH = os.path.join(OUT, "relevance.json")
@@ -37,9 +54,9 @@ COST = {
 }
 
 LLM_ARMS = [
-    ("luna", LUNA, 3),     # hosted curator today
-    ("haiku", HAIKU, 3),   # cheapest Claude
-    ("opus5", OPUS5, 2),   # CLI default today
+    ("luna", LUNA, 3),  # hosted curator today
+    ("haiku", HAIKU, 3),  # cheapest Claude
+    ("opus5", OPUS5, 2),  # CLI default today
 ]
 
 # ------------------------------------------------------------ Jev questions
@@ -144,8 +161,12 @@ def paper_state(topic: str, core: str, p) -> dict:
 def ask_paper(topic: str, core: str, p) -> dict:
     resp = jev(paper_state(topic, core, p), {"label": CHOICE, **NOULS})
     lab, conf, probs = choice(resp, "label")
-    return {"choice": lab, "choice_conf": conf, "choice_probs": probs,
-            **{k: noul(resp, k) for k in NOUL_KEYS}}
+    return {
+        "choice": lab,
+        "choice_conf": conf,
+        "choice_probs": probs,
+        **{k: noul(resp, k) for k in NOUL_KEYS},
+    }
 
 
 # ------------------------------------------------------------ composition
@@ -174,8 +195,9 @@ def margin(a: dict, t_sub=0.5, t_bg=0.7, t_same=0.5, t_pop=0.0) -> float:
     return min(ms)
 
 
-GRID = grid(t_sub=[0.5, 0.4, 0.6, 0.3], t_bg=[0.7, 0.6, 0.8, 1.01],
-            t_same=[0.5, 0.4, 0.6, 0.7], t_pop=[0.0, 0.3, 0.5])
+GRID = grid(
+    t_sub=[0.5, 0.4, 0.6, 0.3], t_bg=[0.7, 0.6, 0.8, 1.01], t_same=[0.5, 0.4, 0.6, 0.7], t_pop=[0.0, 0.3, 0.5]
+)
 
 # ------------------------------------------------------------------ runs
 
@@ -205,14 +227,16 @@ def _run_llm(doc: dict, key: str, model: str, runs: int) -> None:
         for r in range(len([x for x in have if not x.get("error")]), runs):
             jobs.append((stem, draft, r))
     with cf.ThreadPoolExecutor(max_workers=5) as ex:
-        futs = {ex.submit(_curate, stem, draft, model, f"{key}:r{r + 1}"): stem
-                for stem, draft, r in jobs}
+        futs = {ex.submit(_curate, stem, draft, model, f"{key}:r{r + 1}"): stem for stem, draft, r in jobs}
         for fut in cf.as_completed(futs):
             stem = futs[fut]
             res = fut.result()
             doc[key][stem] = [x for x in doc[key][stem] if not x.get("error")] + [res]
-            print(f"  {key:8} {short(stem):11} ${res['usd']:.4f} {res['seconds']:.0f}s "
-                  f"{res['served_by']} {res['error'][:80]}", flush=True)
+            print(
+                f"  {key:8} {short(stem):11} ${res['usd']:.4f} {res['seconds']:.0f}s "
+                f"{res['served_by']} {res['error'][:80]}",
+                flush=True,
+            )
             save_json(PATH, doc)
 
 
@@ -224,9 +248,13 @@ def cmd_reference(doc):
 def cmd_llm(doc):
     # The frozen pool's own labels are a free extra Luna run (28 Oct, same prompt).
     for stem, draft in _pools():
-        doc.setdefault("luna_frozen", {})[stem] = [{
-            "relevance": {str(k): v for k, v in draft.curation["relevance"].items()},
-            "usd": None, "seconds": None}]
+        doc.setdefault("luna_frozen", {})[stem] = [
+            {
+                "relevance": {str(k): v for k, v in draft.curation["relevance"].items()},
+                "usd": None,
+                "seconds": None,
+            }
+        ]
     for key, model, runs in LLM_ARMS:
         _run_llm(doc, key, model, runs)
 
@@ -240,21 +268,31 @@ def cmd_jev(doc):
         core = (draft.provenance or {}).get("core_entity") or ""
         with METER.stage(f"rel:jev:{stem}"), METER.capture() as calls:
             with cf.ThreadPoolExecutor(max_workers=8) as ex:
-                answers = list(ex.map(METER.staged(lambda p: ask_paper(draft.topic, core, p)), draft.papers))
-        out[stem] = {"answers": {str(i): a for i, a in enumerate(answers, start=1)},
-                     "usd": round(sum(c["usd"] for c in calls), 6),
-                     "seconds_sum": round(sum(c["seconds"] for c in calls), 2),
-                     "tokens_in": sum(c["in"] for c in calls)}
+                answers = list(
+                    ex.map(
+                        METER.staged(lambda p, topic=draft.topic, entity=core: ask_paper(topic, entity, p)),
+                        draft.papers,
+                    )
+                )
+        out[stem] = {
+            "answers": {str(i): a for i, a in enumerate(answers, start=1)},
+            "usd": round(sum(c["usd"] for c in calls), 6),
+            "seconds_sum": round(sum(c["seconds"] for c in calls), 2),
+            "tokens_in": sum(c["in"] for c in calls),
+        }
         drift = None
         if prior:
-            drift = max(abs(prior[k][q] - out[stem]["answers"][k][q])
-                        for k in prior for q in NOUL_KEYS)
-        print(f"  jev      {short(stem):11} ${out[stem]['usd']:.5f} "
-              f"{len(answers)} papers  max-noul-drift-vs-prior={drift}", flush=True)
+            drift = max(abs(prior[k][q] - out[stem]["answers"][k][q]) for k in prior for q in NOUL_KEYS)
+        print(
+            f"  jev      {short(stem):11} ${out[stem]['usd']:.5f} "
+            f"{len(answers)} papers  max-noul-drift-vs-prior={drift}",
+            flush=True,
+        )
         save_json(PATH, doc)
 
 
 # --------------------------------------------------------------- scoring
+
 
 def gold(doc: dict, stem: str, hand: dict | None = None) -> dict:
     """Opus 5.5 + Fable 5.1 agreement; Bart's label where he judged an item."""
@@ -307,8 +345,7 @@ def score(doc: dict, hand: dict | None = None) -> dict:
     def add(arm, stem, labels, usd, seconds):
         g = gold(doc, stem, hand)
         row = res["per_arm"].setdefault(arm, {"runs": []})
-        row["runs"].append({"stem": stem, "usd": usd, "seconds": seconds,
-                            **summary(g, labels, LABELS, COST)})
+        row["runs"].append({"stem": stem, "usd": usd, "seconds": seconds, **summary(g, labels, LABELS, COST)})
 
     for key in ("luna_frozen", "luna", "haiku", "opus5", "ref_opus55", "ref_fable"):
         for stem in stems:
@@ -338,52 +375,68 @@ def score(doc: dict, hand: dict | None = None) -> dict:
                     if not runs:
                         continue
                     draft = load_draft(next(p for p in pool_paths() if slug(p) == stem))
-                    chars = {str(i): len(p.abstract or "") + len(p.title or "") + 200
-                             for i, p in enumerate(draft.papers, start=1)}
+                    chars = {
+                        str(i): len(p.abstract or "") + len(p.title or "") + 200
+                        for i, p in enumerate(draft.papers, start=1)
+                    }
                     # Every run of the LLM, not the first: its run-to-run
                     # spread is larger than the cascade effect.
                     first_usd = max((r["usd"] or 0) for r in runs)  # uncached price
                     for run in runs:
-                        labels, esc = cascade_labels(doc, stem, chosen[stem], tau,
-                                                     run["relevance"], accept)
+                        labels, esc = cascade_labels(doc, stem, chosen[stem], tau, run["relevance"], accept)
                         share = sum(chars[k] for k in esc) / max(1, sum(chars.values()))
                         usd = first_usd * share + doc["jev"][stem]["usd"]
                         add(arm, stem, labels, round(usd, 5), None)
                     res["cascade"].setdefault(arm, []).append(
-                        {"stem": stem, "escalated": len(esc), "of": len(labels)})
+                        {"stem": stem, "escalated": len(esc), "of": len(labels)}
+                    )
 
     for key, per in (doc.get("cascade_real") or {}).items():
         for stem in stems:
             if stem in per:
-                add(f"real_cascade_{key}", stem, per[stem]["relevance"], per[stem]["usd"],
-                    per[stem].get("seconds"))
+                add(
+                    f"real_cascade_{key}",
+                    stem,
+                    per[stem]["relevance"],
+                    per[stem]["usd"],
+                    per[stem].get("seconds"),
+                )
 
     # Leave-one-out tau: the held-out topic uses the tau that minimised error
     # cost on the other four (params already LOO). This is the honest cascade row.
     taus = (0.0, 0.1, 0.2, 0.3, 0.4, 0.5, 1.01)
     for llm in ("luna", "haiku", "opus5"):
         for accept_name in ("all", "tangential"):
+
             def arm_loss(prm, train, llm=llm, accept_name=accept_name):
                 rows = res["per_arm"][f"cascade_{llm}_{accept_name}_t{prm['tau']}"]["runs"]
                 return sum(r["error_cost"] for r in rows if r["stem"] in train) / max(1, len(rows))
+
             picked = loo_tune(stems, [{"tau": t} for t in taus], arm_loss)
             arm = f"cascade_{llm}_{accept_name}_loo"
             for stem in stems:
                 src = res["per_arm"][f"cascade_{llm}_{accept_name}_t{picked[stem]['tau']}"]
                 for row in (r for r in src["runs"] if r["stem"] == stem):
                     res["per_arm"].setdefault(arm, {"runs": []})["runs"].append(
-                        dict(row, tau=picked[stem]["tau"]))
+                        dict(row, tau=picked[stem]["tau"])
+                    )
             res["cascade"][arm] = {s: picked[s]["tau"] for s in stems}
 
-    for arm, row in res["per_arm"].items():
+    for _arm, row in res["per_arm"].items():
         runs = row["runs"]
         n = sum(r["n"] for r in runs)
         row["n"] = n
         row["accuracy"] = round(sum(r["accuracy"] * r["n"] for r in runs) / n, 4) if n else None
         row["error_cost_per_run_topic"] = round(sum(r["error_cost"] for r in runs) / max(1, len(runs)), 3)
-        row["usd_per_pool"] = (round(sum(r["usd"] for r in runs if r["usd"] is not None)
-                                     / max(1, sum(1 for r in runs if r["usd"] is not None)), 5)
-                               if any(r["usd"] is not None for r in runs) else None)
+        row["usd_per_pool"] = (
+            round(
+                sum(r["usd"] for r in runs if r["usd"] is not None)
+                / max(1, sum(1 for r in runs if r["usd"] is not None)),
+                5,
+            )
+            if any(r["usd"] is not None for r in runs)
+            else None
+        )
         for lab in LABELS:
             held = sum(sum(r["confusion"][lab].values()) for r in runs)
             tp = sum(r["confusion"][lab][lab] for r in runs)
@@ -399,13 +452,17 @@ def cmd_score(doc):
     hand = load_json(os.path.join(OUT, "hand_relevance.json"), {})
     res = score(doc, hand)
     save_json(os.path.join(OUT, "relevance_scores.json"), res)
-    print(f"{'arm':38} {'acc':>6} {'kappa':>6} {'cost':>6} {'d-rec':>6} {'t-rec':>6} {'d->t':>4} {'$/pool':>8}")
+    print(
+        f"{'arm':38} {'acc':>6} {'kappa':>6} {'cost':>6} {'d-rec':>6} {'t-rec':>6} {'d->t':>4} {'$/pool':>8}"
+    )
     for arm, r in sorted(res["per_arm"].items(), key=lambda kv: kv[1]["error_cost_per_run_topic"]):
         if arm.startswith("cascade") and not arm.endswith("_loo"):
             continue
-        print(f"{arm:38} {r['accuracy']:.3f} {r['kappa_mean']:.3f} {r['error_cost_per_run_topic']:6.2f} "
-              f"{r['recall_direct'] or 0:.3f} {r['recall_tangential'] or 0:.3f} "
-              f"{r['direct_lost_to_tangential']:4d} {r['usd_per_pool'] if r['usd_per_pool'] is not None else '—':>8}")
+        print(
+            f"{arm:38} {r['accuracy']:.3f} {r['kappa_mean']:.3f} {r['error_cost_per_run_topic']:6.2f} "
+            f"{r['recall_direct'] or 0:.3f} {r['recall_tangential'] or 0:.3f} "
+            f"{r['direct_lost_to_tangential']:4d} {r['usd_per_pool'] if r['usd_per_pool'] is not None else '—':>8}"
+        )
     return res
 
 
@@ -427,8 +484,11 @@ def cmd_cascade(doc):
                 continue
             params, tau = chosen[stem], taus[stem]
             accept_set = LABELS if accept == "all" else ("tangential",)
-            esc = [k for k, a in doc["jev"][stem]["answers"].items()
-                   if not (compose(a, **params) in accept_set and margin(a, **params) >= tau)]
+            esc = [
+                k
+                for k, a in doc["jev"][stem]["answers"].items()
+                if not (compose(a, **params) in accept_set and margin(a, **params) >= tau)
+            ]
             idx = [int(k) for k in esc]
             sub = [draft.papers[i - 1] for i in idx]
             with METER.stage(f"rel:cascade:{key}:{stem}"), METER.capture() as calls:
@@ -437,21 +497,27 @@ def cmd_cascade(doc):
             for j, lab in (res.get("relevance") or {}).items():
                 labels[str(idx[j - 1])] = lab
             out.setdefault(key, {})[stem] = {
-                "relevance": labels, "escalated": esc, "tau": tau,
+                "relevance": labels,
+                "escalated": esc,
+                "tau": tau,
                 "unlabelled_by_llm": len(esc) - len(res.get("relevance") or {}),
                 "usd": round(sum(c["usd"] for c in calls) + doc["jev"][stem]["usd"], 5),
                 "llm_usd": round(sum(c["usd"] for c in calls), 5),
                 "seconds": round(sum(c["seconds"] for c in calls), 2),
                 "error": res.get("error", ""),
             }
-            print(f"  {key:22} {short(stem):11} escalated {len(esc)}/{len(draft.papers)} "
-                  f"${out[key][stem]['usd']:.4f}", flush=True)
+            print(
+                f"  {key:22} {short(stem):11} escalated {len(esc)}/{len(draft.papers)} "
+                f"${out[key][stem]['usd']:.4f}",
+                flush=True,
+            )
             save_json(PATH, doc)
 
 
 def main(argv):
     doc = load_json(PATH, {})
     cmd = argv[0] if argv else "score"
-    {"reference": cmd_reference, "llm": cmd_llm, "jev": cmd_jev,
-     "cascade": cmd_cascade, "score": cmd_score}[cmd](doc)
+    {"reference": cmd_reference, "llm": cmd_llm, "jev": cmd_jev, "cascade": cmd_cascade, "score": cmd_score}[
+        cmd
+    ](doc)
     print(f"ledger: ${METER.spent:.3f} spent")

@@ -70,8 +70,10 @@ def main() -> int:
             print("Resuming existing Gemini 3.8 Flash file.", flush=True)
 
     already = min(len(doc.get("curation") or []), len(doc.get("claims") or []))
-    print(f"Gemini 3.8 Flash  {already} done / {args.runs}  "
-          f"pool={len(papers)} papers, {len(recs)} claims", flush=True)
+    print(
+        f"Gemini 3.8 Flash  {already} done / {args.runs}  pool={len(papers)} papers, {len(recs)} claims",
+        flush=True,
+    )
 
     for run_i in range(already + 1, args.runs + 1):
         print(f"\n-- run {run_i}/{args.runs} --", flush=True)
@@ -130,7 +132,7 @@ def _summarise(doc: dict, opus_ref: dict[int, str]) -> None:
         dir_kept = [g["retained"]["direct"]["kept"] for g in gates]
         print(
             f"Curation  agree {min(agrees)}–{max(agrees)}/{n}  "
-            f"mean {sum(agrees)/len(agrees):.1f}  "
+            f"mean {sum(agrees) / len(agrees):.1f}  "
             f"direct kept {min(dir_kept)}–{max(dir_kept)}/"
             f"{gates[0]['retained']['direct']['held']}  "
             f"tang kept {min(tang_kept)}–{max(tang_kept)}/"
@@ -162,9 +164,9 @@ def _summarise(doc: dict, opus_ref: dict[int, str]) -> None:
                     pair_hits[row["id"]] += 1
         print(
             f"Claims    exact {min(exacts)}–{max(exacts)}/{n}  "
-            f"mean {sum(exacts)/len(exacts):.1f}  "
+            f"mean {sum(exacts) / len(exacts):.1f}  "
             f"OR {caught}/{held}  "
-            f"FP mean {sum(fps)/len(fps):.1f}  "
+            f"FP mean {sum(fps) / len(fps):.1f}  "
             f"pair3 overreach {pair_hits[3]}/{len(claims)}  "
             f"pair11 overreach {pair_hits[11]}/{len(claims)}"
         )

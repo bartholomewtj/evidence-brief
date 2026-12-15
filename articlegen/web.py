@@ -62,30 +62,60 @@ DRAFTS_DIR = "drafts"
 # layer picks from the key it was given. The public hosted path always writes
 # with OPENROUTER_PUBLIC_MODEL even if the payload names something else —
 # otherwise a crafted POST on the hosted key would bill Opus.
-ALLOWED_MODELS = frozenset({
-    llm.ANTHROPIC_DEFAULT_MODEL,
-    llm.OPENROUTER_DEFAULT_MODEL,
-    llm.OPENROUTER_PUBLIC_MODEL,
-})
+ALLOWED_MODELS = frozenset(
+    {
+        llm.ANTHROPIC_DEFAULT_MODEL,
+        llm.OPENROUTER_DEFAULT_MODEL,
+        llm.OPENROUTER_PUBLIC_MODEL,
+    }
+)
 
 # Every key a run line may carry. The record is built by filtering against this
 # set, so a field nobody thought about cannot reach the log. Nothing here is
 # content: no topic, theme, search term, query, article text, key or address.
-RUN_FIELDS = frozenset({
-    # every endpoint
-    "kind", "t", "endpoint", "method", "status", "ok", "ms",
-    "model", "key", "commit", "stateless", "error",
-    # /api/ideas
-    "n_asked", "n_ideas", "guidance",
-    # /api/draft
-    "screened", "cited", "cited_direct", "direct", "related", "tangential",
-    "full_text", "full_text_via", "named_added", "named_queries",
-    "referenced_added",
-    "style_errors", "style_rules", "figures", "unverified", "misattributed",
-    "working_draft",
-    # /api/gallery
-    "backend", "items", "html_kb",
-})
+RUN_FIELDS = frozenset(
+    {
+        # every endpoint
+        "kind",
+        "t",
+        "endpoint",
+        "method",
+        "status",
+        "ok",
+        "ms",
+        "model",
+        "key",
+        "commit",
+        "stateless",
+        "error",
+        # /api/ideas
+        "n_asked",
+        "n_ideas",
+        "guidance",
+        # /api/draft
+        "screened",
+        "cited",
+        "cited_direct",
+        "direct",
+        "related",
+        "tangential",
+        "full_text",
+        "full_text_via",
+        "named_added",
+        "named_queries",
+        "referenced_added",
+        "style_errors",
+        "style_rules",
+        "figures",
+        "unverified",
+        "misattributed",
+        "working_draft",
+        # /api/gallery
+        "backend",
+        "items",
+        "html_kb",
+    }
+)
 
 RUN_ENDPOINTS = ("/api/ideas", "/api/draft", "/api/gallery")
 
@@ -120,9 +150,8 @@ _rate_hits_all: list[float] = []
 # by sending the header themselves. Render also injects RENDER_GIT_COMMIT, so
 # the deployment auto-detects and a self-hoster behind their own proxy sets
 # ARTICLEGEN_TRUST_PROXY=1.
-TRUST_PROXY = (
-    os.environ.get("ARTICLEGEN_TRUST_PROXY", "").strip().lower() in ("1", "true", "yes")
-    or bool(os.environ.get("RENDER_GIT_COMMIT", "").strip())
+TRUST_PROXY = os.environ.get("ARTICLEGEN_TRUST_PROXY", "").strip().lower() in ("1", "true", "yes") or bool(
+    os.environ.get("RENDER_GIT_COMMIT", "").strip()
 )
 
 
@@ -157,14 +186,15 @@ def _rate_limited(client_ip: str) -> str | None:
         hits = [t for t in _rate_hits.get(client_ip, []) if now - t < RATE_LIMIT_WINDOW]
         if len(hits) >= RATE_LIMIT_MAX:
             _rate_hits[client_ip] = hits
-            return (f"Rate limit reached ({RATE_LIMIT_MAX} requests/hour). "
-                    "Try again later.")
+            return f"Rate limit reached ({RATE_LIMIT_MAX} requests/hour). Try again later."
         if len(_rate_hits_all) >= RATE_LIMIT_TOTAL:
             _rate_hits[client_ip] = hits
-            return ("This shared server has reached its hourly total across all "
-                    f"visitors ({RATE_LIMIT_TOTAL}/hour) and cannot search the "
-                    "scholarly databases again yet. This is not your limit — try "
-                    "again later, or run the generator locally.")
+            return (
+                "This shared server has reached its hourly total across all "
+                f"visitors ({RATE_LIMIT_TOTAL}/hour) and cannot search the "
+                "scholarly databases again yet. This is not your limit — try "
+                "again later, or run the generator locally."
+            )
         hits.append(now)
         _rate_hits[client_ip] = hits
         _rate_hits_all.append(now)
@@ -386,9 +416,11 @@ class ArticleGenHandler(SimpleHTTPRequestHandler):
             return False
         self._note_run(error="missing_key")
         self._send_json(
-            {"error": "This server has no OpenRouter key, so it cannot generate. "
-                      "Set OPENROUTER_API_KEY (or ARTICLEGEN_PUBLIC_OPENROUTER_KEY) "
-                      "on the host."},
+            {
+                "error": "This server has no OpenRouter key, so it cannot generate. "
+                "Set OPENROUTER_API_KEY (or ARTICLEGEN_PUBLIC_OPENROUTER_KEY) "
+                "on the host."
+            },
             status=400,
         )
         return True
@@ -398,8 +430,17 @@ class ArticleGenHandler(SimpleHTTPRequestHandler):
     # `RuntimeError("... returned invalid JSON: ..." + 500 characters of raw
     # JSON)` on their phone (#95). The full text still goes to the server log,
     # which is where it is useful.
-    _ACTIONABLE = ("api key", "credit", "rate limit", "quota", "spending limit",
-                   "refused", "content_filter", "too long", "unsupported model")
+    _ACTIONABLE = (
+        "api key",
+        "credit",
+        "rate limit",
+        "quota",
+        "spending limit",
+        "refused",
+        "content_filter",
+        "too long",
+        "unsupported model",
+    )
 
     def _unexpected(self, doing: str, exc: Exception) -> str:
         """A sentence for the visitor; the detail goes to the log."""
@@ -409,8 +450,10 @@ class ArticleGenHandler(SimpleHTTPRequestHandler):
         lowered = str(exc).lower()
         if any(hint in lowered for hint in self._ACTIONABLE):
             return str(exc)
-        return (f"Something went wrong {doing}, and it was not your request's fault. "
-                "Try again — if it keeps happening, the backend log has the detail.")
+        return (
+            f"Something went wrong {doing}, and it was not your request's fault. "
+            "Try again — if it keeps happening, the backend log has the detail."
+        )
 
     def _over_rate_limit(self) -> bool:
         """Charge the throttle for a request that is about to do real work.
@@ -419,9 +462,7 @@ class ArticleGenHandler(SimpleHTTPRequestHandler):
         upstream, and locking someone out for a typo in the form is a worse
         failure than the flood it would prevent.
         """
-        refusal = _rate_limited(
-            _client_ip(self.client_address[0], self.headers.get("X-Forwarded-For"))
-        )
+        refusal = _rate_limited(_client_ip(self.client_address[0], self.headers.get("X-Forwarded-For")))
         if refusal is None:
             return False
         self._note_run(error="rate_limited")
@@ -472,13 +513,17 @@ class ArticleGenHandler(SimpleHTTPRequestHandler):
                 self._handle_get_drafts()
                 return
             if self.path.startswith("/api/draft/"):
-                self._handle_job(self.path[len("/api/draft/"):].strip("/"))
+                self._handle_job(self.path[len("/api/draft/") :].strip("/"))
                 return
             if self.path in ("/api/health", "/api/health/"):
                 public = public_generation_enabled()
-                body = {"ok": True, "stateless": STATELESS, "public": public,
-                        "gallery": gallery.gallery_enabled(),
-                        **_build_info()}
+                body = {
+                    "ok": True,
+                    "stateless": STATELESS,
+                    "public": public,
+                    "gallery": gallery.gallery_enabled(),
+                    **_build_info(),
+                }
                 if public:
                     body["public_model"] = llm.OPENROUTER_PUBLIC_MODEL
                     body["public_writer_model"] = llm.OPENROUTER_PUBLIC_WRITER_MODEL
@@ -543,10 +588,12 @@ class ArticleGenHandler(SimpleHTTPRequestHandler):
         """List shared briefings. Empty when the store is missing, never 500."""
         items = gallery.list_items()
         self._note_run(backend=gallery._backend(), items=len(items))
-        self._send_json({
-            "enabled": gallery.gallery_enabled(),
-            "items": items,
-        })
+        self._send_json(
+            {
+                "enabled": gallery.gallery_enabled(),
+                "items": items,
+            }
+        )
 
     def _handle_publish_gallery(self, payload: dict) -> None:
         """Store one briefing as an unlisted share link (generate already does this)."""
@@ -557,7 +604,8 @@ class ArticleGenHandler(SimpleHTTPRequestHandler):
             self._send_json({"error": "Generate a briefing first."}, status=400)
             return
         self._note_run(html_kb=len(html.encode("utf-8")) // 1024)
-        title = payload.get("title") if isinstance(payload.get("title"), str) else ""
+        raw_title = payload.get("title")
+        title: str = raw_title if isinstance(raw_title, str) else ""
         reason = gallery.validate_html(html)
         if reason:
             self._note_run(error="invalid_html")
@@ -585,8 +633,7 @@ class ArticleGenHandler(SimpleHTTPRequestHandler):
             return
 
         html_files = [
-            p for p in glob.glob(os.path.join(DRAFTS_DIR, "*.html"))
-            if os.path.basename(p) != "index.html"
+            p for p in glob.glob(os.path.join(DRAFTS_DIR, "*.html")) if os.path.basename(p) != "index.html"
         ]
         html_files.sort(key=os.path.getmtime, reverse=True)
 
@@ -597,13 +644,15 @@ class ArticleGenHandler(SimpleHTTPRequestHandler):
             mtime = datetime.datetime.fromtimestamp(os.path.getmtime(path)).isoformat()
             md_name = name[:-5] + ".md"
             has_md = os.path.exists(os.path.join(DRAFTS_DIR, md_name))
-            results.append({
-                "filename": name,
-                "title": title,
-                "date": mtime,
-                "html_url": f"/drafts/{name}",
-                "md_url": f"/drafts/{md_name}" if has_md else None,
-            })
+            results.append(
+                {
+                    "filename": name,
+                    "title": title,
+                    "date": mtime,
+                    "html_url": f"/drafts/{name}",
+                    "md_url": f"/drafts/{md_name}" if has_md else None,
+                }
+            )
 
         self._send_json({"drafts": results})
 
@@ -636,8 +685,7 @@ class ArticleGenHandler(SimpleHTTPRequestHandler):
             prompt_theme = f"{theme} — guidance: {guidance[:300]}"
 
         try:
-            ideas = generate_ideas(prompt_theme, n=n, api_key=api_key,
-                                   model=model)
+            ideas = generate_ideas(prompt_theme, n=n, api_key=api_key, model=model)
             self._note_run(n_ideas=len(ideas))
             self._send_json({"theme": theme, "ideas": ideas})
         except Exception as exc:
@@ -680,8 +728,13 @@ class ArticleGenHandler(SimpleHTTPRequestHandler):
         pico = clean_pico(raw_pico)
 
         return {
-            "topic": topic, "style": style, "api_key": api_key, "model": model,
-            "resolved": resolved, "search_terms": search_terms, "pico": pico,
+            "topic": topic,
+            "style": style,
+            "api_key": api_key,
+            "model": model,
+            "resolved": resolved,
+            "search_terms": search_terms,
+            "pico": pico,
         }
 
     def _handle_draft(self, payload: dict) -> None:
@@ -701,8 +754,12 @@ class ArticleGenHandler(SimpleHTTPRequestHandler):
             if job_id is None:
                 self._note_run(error="busy")
                 self._send_json(
-                    {"error": "The server is writing as many briefings as it can at "
-                              "once. Try again in a minute."}, status=429)
+                    {
+                        "error": "The server is writing as many briefings as it can at "
+                        "once. Try again in a minute."
+                    },
+                    status=429,
+                )
                 return
             self._send_json({"ok": True, "job": job_id, "status": "running"}, status=202)
             return
@@ -716,9 +773,13 @@ class ArticleGenHandler(SimpleHTTPRequestHandler):
         job = job_snapshot(job_id)
         if job is None:
             self._send_json(
-                {"status": "missing",
-                 "error": "This briefing run is not on the server any more. The host "
-                          "may have restarted; start it again."}, status=404)
+                {
+                    "status": "missing",
+                    "error": "This briefing run is not on the server any more. The host "
+                    "may have restarted; start it again.",
+                },
+                status=404,
+            )
             return
         self._send_json(job)
 
@@ -742,13 +803,26 @@ class ArticleGenHandler(SimpleHTTPRequestHandler):
         outcomes: list[dict] = []
         try:
             papers = gather_evidence(
-                ["shift work sleep"], max_papers=3, per_query=3,
-                topic="shift work sleep", outcomes=outcomes, use_cache=False,
+                ["shift work sleep"],
+                max_papers=3,
+                per_query=3,
+                topic="shift work sleep",
+                outcomes=outcomes,
+                use_cache=False,
             )
             count = len(papers)
         except Exception as exc:
-            count, outcomes = 0, [{"source": "gather_evidence", "query": "",
-                                   "count": 0, "error": f"{type(exc).__name__}: {exc}"}]
+            count, outcomes = (
+                0,
+                [
+                    {
+                        "source": "gather_evidence",
+                        "query": "",
+                        "count": 0,
+                        "error": f"{type(exc).__name__}: {exc}",
+                    }
+                ],
+            )
         # The full-text path depends on a fourth keyless service that the three
         # search probes above never touch. It fails soft, so a block shows up
         # only as quietly halved full-text coverage — right for the reader,
@@ -758,13 +832,15 @@ class ArticleGenHandler(SimpleHTTPRequestHandler):
         except Exception as exc:
             unpaywall = {"source": "unpaywall", "error": f"{type(exc).__name__}: {exc}"}
 
-        self._send_json({
-            "papers_found": count,
-            "sources": outcomes,
-            "full_text": unpaywall,
-            "openalex_mailto_set": bool(paperfetch.env_get("OPENALEX_MAILTO")),
-            "semantic_scholar_key_set": bool(paperfetch.env_get("SEMANTIC_SCHOLAR_API_KEY")),
-        })
+        self._send_json(
+            {
+                "papers_found": count,
+                "sources": outcomes,
+                "full_text": unpaywall,
+                "openalex_mailto_set": bool(paperfetch.env_get("OPENALEX_MAILTO")),
+                "semantic_scholar_key_set": bool(paperfetch.env_get("SEMANTIC_SCHOLAR_API_KEY")),
+            }
+        )
 
     def _log_stage(self, message: str) -> None:
         """Pipeline progress to the server log. Never carries the caller's key."""
@@ -790,26 +866,52 @@ _jobs_lock = threading.Lock()
 # error's detail.
 _STAGE_PATTERNS = (
     (re.compile(r"^Planning search queries"), "planning", lambda m: "Planning the searches"),
-    (re.compile(r"^Fetching journal articles"), "searching",
-     lambda m: "Searching Semantic Scholar, OpenAlex, Europe PMC and arXiv"),
-    (re.compile(r"^Collected (\d+) candidate papers"), "searching",
-     lambda m: f"Found {m.group(1)} candidate papers"),
-    (re.compile(r"^Assessing source relevance"), "screening",
-     lambda m: "Rating how directly each paper answers the question"),
-    (re.compile(r"relevance: (\d+) direct / (\d+) related"), "screening",
-     lambda m: f"{m.group(1)} papers address the question directly, {m.group(2)} are related"),
-    (re.compile(r"^Writing the (?:briefing|review)"), "writing",
-     lambda m: "Writing a first draft from the abstracts"),
-    (re.compile(r"^Fetching open-access full texts"), "reading",
-     lambda m: "Fetching open-access full texts of the cited papers"),
-    (re.compile(r"full text retrieved for (\d+) cited"), "reading",
-     lambda m: (f"Read {m.group(1)} full text{'s' if m.group(1) != '1' else ''}"
-                if m.group(1) != "0" else "No open-access full text found; using abstracts")),
-    (re.compile(r"^Rewriting with cited full text"), "writing",
-     lambda m: "Rewriting the briefing with the full texts"),
+    (
+        re.compile(r"^Fetching journal articles"),
+        "searching",
+        lambda m: "Searching Semantic Scholar, OpenAlex, Europe PMC and arXiv",
+    ),
+    (
+        re.compile(r"^Collected (\d+) candidate papers"),
+        "searching",
+        lambda m: f"Found {m.group(1)} candidate papers",
+    ),
+    (
+        re.compile(r"^Assessing source relevance"),
+        "screening",
+        lambda m: "Rating how directly each paper answers the question",
+    ),
+    (
+        re.compile(r"relevance: (\d+) direct / (\d+) related"),
+        "screening",
+        lambda m: f"{m.group(1)} papers address the question directly, {m.group(2)} are related",
+    ),
+    (
+        re.compile(r"^Writing the (?:briefing|review)"),
+        "writing",
+        lambda m: "Writing a first draft from the abstracts",
+    ),
+    (
+        re.compile(r"^Fetching open-access full texts"),
+        "reading",
+        lambda m: "Fetching open-access full texts of the cited papers",
+    ),
+    (
+        re.compile(r"full text retrieved for (\d+) cited"),
+        "reading",
+        lambda m: (
+            f"Read {m.group(1)} full text{'s' if m.group(1) != '1' else ''}"
+            if m.group(1) != "0"
+            else "No open-access full text found; using abstracts"
+        ),
+    ),
+    (
+        re.compile(r"^Rewriting with cited full text"),
+        "writing",
+        lambda m: "Rewriting the briefing with the full texts",
+    ),
     (re.compile(r"^Prose style:"), "checking", lambda m: "Checking the prose"),
-    (re.compile(r"^Statistics:"), "checking",
-     lambda m: "Checking every figure against the paper it cites"),
+    (re.compile(r"^Statistics:"), "checking", lambda m: "Checking every figure against the paper it cites"),
 )
 
 
@@ -829,8 +931,10 @@ def _unexpected_message(doing: str, exc: Exception, log) -> str:
     lowered = str(exc).lower()
     if any(hint in lowered for hint in ArticleGenHandler._ACTIONABLE):
         return str(exc)
-    return (f"Something went wrong {doing}, and it was not your request's fault. "
-            "Try again — if it keeps happening, the backend log has the detail.")
+    return (
+        f"Something went wrong {doing}, and it was not your request's fault. "
+        "Try again — if it keeps happening, the backend log has the detail."
+    )
 
 
 def produce_draft(params: dict, log) -> tuple[int, dict, dict]:
@@ -842,33 +946,40 @@ def produce_draft(params: dict, log) -> tuple[int, dict, dict]:
     search_terms, pico = params["search_terms"], params["pico"]
     try:
         draft = generate_draft(
-            topic, style_note=params["style"][:500], max_papers=DEFAULT_MAX_PAPERS,
-            api_key=params["api_key"], model=params["model"], log=log,
+            topic,
+            style_note=params["style"][:500],
+            max_papers=DEFAULT_MAX_PAPERS,
+            api_key=params["api_key"],
+            model=params["model"],
+            log=log,
             search_terms=search_terms,
             pico=pico,
             # Hosted only: the host's key writes with the stronger model and
             # screens with the more accurate cheap one.
-            writer_model=(llm.OPENROUTER_PUBLIC_WRITER_MODEL
-                          if _hosted_openrouter_key() else None),
-            curator_model=(llm.OPENROUTER_PUBLIC_CURATOR_MODEL
-                           if _hosted_openrouter_key() else None),
+            writer_model=(llm.OPENROUTER_PUBLIC_WRITER_MODEL if _hosted_openrouter_key() else None),
+            curator_model=(llm.OPENROUTER_PUBLIC_CURATOR_MODEL if _hosted_openrouter_key() else None),
         )
     except NoPapersFound as exc:
         # 503 when the upstream APIs are the problem: it's not the caller's
         # request that was unprocessable, and the distinction tells them
         # whether to reword the topic or simply try again.
-        return (503 if exc.sources_failed else 422, {"error": str(exc)},
-                {"error": type(exc).__name__})
+        return (503 if exc.sources_failed else 422, {"error": str(exc)}, {"error": type(exc).__name__})
     except Exception as exc:
-        return (500, {"error": _unexpected_message("writing the briefing", exc, log)},
-                {"error": type(exc).__name__})
+        return (
+            500,
+            {"error": _unexpected_message("writing the briefing", exc, log)},
+            {"error": type(exc).__name__},
+        )
 
-    fields = dict(draft_run_fields(draft),
-                  model=draft.provenance.get("model") or params["resolved"])
+    fields = dict(draft_run_fields(draft), model=draft.provenance.get("model") or params["resolved"])
 
     render_args = (
-        draft.article, draft.papers, draft.topic,
-        draft.curation, draft.verification, draft.provenance,
+        draft.article,
+        draft.papers,
+        draft.topic,
+        draft.curation,
+        draft.verification,
+        draft.provenance,
         draft.style_report,
     )
     # The copy sent back goes into a sandboxed iframe in the front end, so
@@ -908,8 +1019,7 @@ def produce_draft(params: dict, log) -> tuple[int, dict, dict]:
 
 
 def _prune_jobs(now: float) -> None:
-    for job_id in [k for k, j in _jobs.items()
-                   if j.get("finished") and now - j["finished"] > JOB_TTL]:
+    for job_id in [k for k, j in _jobs.items() if j.get("finished") and now - j["finished"] > JOB_TTL]:
         del _jobs[job_id]
 
 
@@ -923,10 +1033,16 @@ def start_draft_job(params: dict) -> str | None:
         if sum(1 for j in _jobs.values() if j["status"] == "running") >= MAX_RUNNING_JOBS:
             return None
         job_id = secrets.token_hex(16)
-        _jobs[job_id] = {"status": "running", "stage": "planning",
-                         "message": "Planning the searches", "started": now,
-                         "finished": None, "result": None, "error": None,
-                         "http_status": None}
+        _jobs[job_id] = {
+            "status": "running",
+            "stage": "planning",
+            "message": "Planning the searches",
+            "started": now,
+            "finished": None,
+            "result": None,
+            "error": None,
+            "http_status": None,
+        }
 
     def log(message: str) -> None:
         sys.stderr.write(f"[draft {job_id[:8]}] {message}\n")
@@ -941,21 +1057,31 @@ def start_draft_job(params: dict) -> str | None:
         try:
             status, body, fields = produce_draft(params, log)
         except Exception as exc:  # produce_draft catches; this is the backstop
-            status, body, fields = 500, {"error": _unexpected_message(
-                "writing the briefing", exc, log)}, {"error": type(exc).__name__}
+            status, body, fields = (
+                500,
+                {"error": _unexpected_message("writing the briefing", exc, log)},
+                {"error": type(exc).__name__},
+            )
         finished = time.time()
         with _jobs_lock:
             job = _jobs.get(job_id)
             if job is not None:
-                job.update(status="done" if status < 400 else "error",
-                           finished=finished, http_status=status,
-                           result=body if status < 400 else None,
-                           error=body.get("error") if status >= 400 else None)
+                job.update(
+                    status="done" if status < 400 else "error",
+                    finished=finished,
+                    http_status=status,
+                    result=body if status < 400 else None,
+                    error=body.get("error") if status >= 400 else None,
+                )
         # The run line a blocking request would have written when it returned.
         try:
             record = build_run_record(
-                "/api/draft", "POST", status, (finished - now) * 1000,
-                dict({"key": _key_mode(), "model": params["resolved"]}, **fields))
+                "/api/draft",
+                "POST",
+                status,
+                (finished - now) * 1000,
+                dict({"key": _key_mode(), "model": params["resolved"]}, **fields),
+            )
             sys.stderr.write(json.dumps(record) + "\n")
             gallery.append_run(record)
         except Exception as exc:
@@ -975,8 +1101,12 @@ def job_snapshot(job_id: str) -> dict | None:
         if job is None:
             return None
         end = job["finished"] or time.time()
-        out = {"status": job["status"], "stage": job["stage"], "message": job["message"],
-               "elapsed": int(end - job["started"])}
+        out = {
+            "status": job["status"],
+            "stage": job["stage"],
+            "message": job["message"],
+            "elapsed": int(end - job["started"]),
+        }
         if job["status"] == "done":
             out["result"] = job["result"]
         elif job["status"] == "error":

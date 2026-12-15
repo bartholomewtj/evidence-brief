@@ -27,7 +27,11 @@ from articlegen import gallery
 
 
 def _base_url(cli_url: str | None) -> str:
-    url = (cli_url or os.environ.get("ARTICLEGEN_GALLERY_URL") or gallery.DEFAULT_GALLERY_URL).strip().rstrip("/")
+    url = (
+        (cli_url or os.environ.get("ARTICLEGEN_GALLERY_URL") or gallery.DEFAULT_GALLERY_URL)
+        .strip()
+        .rstrip("/")
+    )
     if not url:
         sys.exit("Error: set ARTICLEGEN_GALLERY_URL or pass --url.")
     return url
@@ -119,7 +123,9 @@ def cmd_seed(args: argparse.Namespace) -> None:
         payload["date"] = args.date
     data = _request("POST", f"{base}/api/admin/seed", token=_admin_token(), payload=payload)
     item = data.get("item") or {}
-    print(f"Seeded {item.get('id')} ({'curated' if data.get('curated') else 'unlisted'}) -> {item.get('html_url')}")
+    print(
+        f"Seeded {item.get('id')} ({'curated' if data.get('curated') else 'unlisted'}) -> {item.get('html_url')}"
+    )
 
 
 def main(argv: list[str] | None = None) -> None:

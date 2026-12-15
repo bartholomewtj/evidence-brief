@@ -20,12 +20,10 @@ import re
 import sys
 import webbrowser
 
-from . import demo
+from . import demo, paperfetch
 from .ideas import format_ideas_console, generate_ideas, ideas_to_markdown
 from .llm import resolve_provider
-from . import paperfetch
-from .pipeline import (Draft, NoPapersFound, RefreshReport, generate_draft,
-                       refresh_draft, rerun_draft)
+from .pipeline import Draft, NoPapersFound, generate_draft, refresh_draft, rerun_draft
 from .render import build_index, render_article, render_markdown
 from .sources import DEFAULT_MAX_PAPERS
 
@@ -112,7 +110,9 @@ def cmd_draft(args) -> int:
     date = datetime.date.today().isoformat()
     stem = args.name or f"{date}-{_slugify(args.topic)}"
     return _write_draft_files(
-        draft, DRAFTS_DIR, stem,
+        draft,
+        DRAFTS_DIR,
+        stem,
         open_html=args.open,
         queue_library=getattr(args, "queue_library", False),
     )
@@ -142,8 +142,12 @@ def _write_draft_files(
     md_path = os.path.join(out_dir, f"{stem}.md")
     manifest_path = os.path.join(out_dir, f"{stem}.json")
     render_args = (
-        draft.article, draft.papers, draft.topic,
-        draft.curation, draft.verification, draft.provenance,
+        draft.article,
+        draft.papers,
+        draft.topic,
+        draft.curation,
+        draft.verification,
+        draft.provenance,
         draft.style_report,
     )
     _write_rendered(render_args, html_path, md_path)
@@ -184,8 +188,12 @@ def cmd_render(args) -> int:
     stem, _ = os.path.splitext(manifest_path)
     html_path, md_path = f"{stem}.html", f"{stem}.md"
     render_args = (
-        draft.article, draft.papers, draft.topic,
-        draft.curation, draft.verification, draft.provenance,
+        draft.article,
+        draft.papers,
+        draft.topic,
+        draft.curation,
+        draft.verification,
+        draft.provenance,
         draft.style_report,
     )
     _write_rendered(render_args, html_path, md_path)
@@ -221,7 +229,9 @@ def cmd_rerun(args) -> int:
     if not stem.endswith("-rerun"):
         stem = f"{stem}-rerun"
     return _write_draft_files(
-        draft, out_dir, stem,
+        draft,
+        out_dir,
+        stem,
         open_html=args.open,
         queue_library=getattr(args, "queue_library", False),
     )
@@ -239,8 +249,11 @@ def cmd_refresh(args) -> int:
 
     try:
         report = refresh_draft(
-            draft, model=args.model, log=_log,
-            rewrite=args.rewrite, long=getattr(args, "long", False),
+            draft,
+            model=args.model,
+            log=_log,
+            rewrite=args.rewrite,
+            long=getattr(args, "long", False),
         )
     except NoPapersFound as exc:
         _log(str(exc))
@@ -249,13 +262,14 @@ def cmd_refresh(args) -> int:
         return _api_error(exc, args.model)
 
     if report.curation_error:
-        _log(f"Could not label the new records ({report.curation_error}); "
-             "nothing is reported as new.")
+        _log(f"Could not label the new records ({report.curation_error}); nothing is reported as new.")
         return 1
 
     if report.new_direct:
-        print(f"New direct records since {report.date} "
-              f"({len(report.queries)} queries re-run, {report.screened} new record(s) screened):")
+        print(
+            f"New direct records since {report.date} "
+            f"({len(report.queries)} queries re-run, {report.screened} new record(s) screened):"
+        )
         for i, paper in enumerate(report.new_direct, start=1):
             print(f"  {i}. {paper.title} ({paper.year}, {paper.venue})")
             if paper.link:
@@ -277,7 +291,9 @@ def cmd_refresh(args) -> int:
     if not stem.endswith("-refresh"):
         stem = f"{stem}-refresh"
     return _write_draft_files(
-        report.draft, out_dir, stem,
+        report.draft,
+        out_dir,
+        stem,
         open_html=args.open,
         queue_library=getattr(args, "queue_library", False),
     )
@@ -285,7 +301,7 @@ def cmd_refresh(args) -> int:
 
 def cmd_queue(args) -> int:
     if not os.path.isdir(DRAFTS_DIR):
-        _log(f"No {DRAFTS_DIR}/ folder yet — run `articlegen draft \"<title>\"` first.")
+        _log(f'No {DRAFTS_DIR}/ folder yet — run `articlegen draft "<title>"` first.')
         return 1
     index_path = build_index(DRAFTS_DIR)
     _log(f"Review queue: {index_path}")
@@ -298,10 +314,16 @@ def cmd_demo(args) -> int:
     output_path = args.output or "demo.html"
     sample = demo.SAMPLE_ARTICLE if getattr(args, "long", False) else demo.SAMPLE_BRIEFING
     with open(output_path, "w", encoding="utf-8") as f:
-        f.write(render_article(
-            sample, demo.SAMPLE_PAPERS, "the functions of sleep in the brain",
-            demo.SAMPLE_CURATION, None, demo.SAMPLE_PROVENANCE,
-        ))
+        f.write(
+            render_article(
+                sample,
+                demo.SAMPLE_PAPERS,
+                "the functions of sleep in the brain",
+                demo.SAMPLE_CURATION,
+                None,
+                demo.SAMPLE_PROVENANCE,
+            )
+        )
     _log(f"Demo written to {output_path}")
     if args.open:
         _open_in_browser(output_path)
@@ -310,6 +332,7 @@ def cmd_demo(args) -> int:
 
 def cmd_web(args) -> int:
     from .web import run_server
+
     port = args.port
     _log(f"Starting mobile web app server at http://localhost:{port}/")
     if args.open:
@@ -331,7 +354,8 @@ def build_parser() -> argparse.ArgumentParser:
         ),
     )
     parser.add_argument(
-        "--model", default=None,
+        "--model",
+        default=None,
         help=(
             "Model to use; the name picks the provider. cli:opus / cli:sonnet run on "
             "your Claude subscription through the Claude Code CLI, and "
@@ -355,27 +379,36 @@ def build_parser() -> argparse.ArgumentParser:
     p_draft.add_argument("--name", help="Draft filename stem (default: <date>-<slug>)")
     p_draft.add_argument("--style", default="", help='Optional extra constraint, e.g. "Australian spelling"')
     p_draft.add_argument(
-        "--queries", default="",
+        "--queries",
+        default="",
         help="Comma-separated search terms from the idea card. They are searched as "
-             "given; the planner may add one more specific query.",
+        "given; the planner may add one more specific query.",
     )
-    p_draft.add_argument("--max-papers", type=int, default=DEFAULT_MAX_PAPERS,
-                         help=f"Max candidate papers (default: {DEFAULT_MAX_PAPERS})")
     p_draft.add_argument(
-        "--long", action="store_true",
+        "--max-papers",
+        type=int,
+        default=DEFAULT_MAX_PAPERS,
+        help=f"Max candidate papers (default: {DEFAULT_MAX_PAPERS})",
+    )
+    p_draft.add_argument(
+        "--long",
+        action="store_true",
         help="Write the journal-style Review instead of the default briefing",
     )
     p_draft.add_argument("--open", action="store_true", help="Open the draft in your browser when done")
     p_draft.add_argument(
-        "--jev", metavar="FEATURES", default=None,
+        "--jev",
+        metavar="FEATURES",
+        default=None,
         help="Opt-in TypeSafe Jev features, comma-separated: prescreen (set clearly "
-             "off-topic records aside before the LLM curator), trim (keep related "
-             "records with no results out of the writer's prompt), passages (cut "
-             "fetched full text to the passages that report results). Needs "
-             "TYPESAFE_API_KEY and typesafe-sdk. Default: ARTICLEGEN_JEV, else off.",
+        "off-topic records aside before the LLM curator), trim (keep related "
+        "records with no results out of the writer's prompt), passages (cut "
+        "fetched full text to the passages that report results). Needs "
+        "TYPESAFE_API_KEY and typesafe-sdk. Default: ARTICLEGEN_JEV, else off.",
     )
     p_draft.add_argument(
-        "--queue-library", action="store_true",
+        "--queue-library",
+        action="store_true",
         help="Add paywalled cited DOIs to the paywalled library pickup list (papers queue). Off by default.",
     )
     p_draft.set_defaults(func=cmd_draft)
@@ -394,12 +427,14 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p_rerun.add_argument("manifest", help="Path to the .json manifest a draft run wrote")
     p_rerun.add_argument(
-        "--long", action="store_true",
+        "--long",
+        action="store_true",
         help="Write the journal-style Review instead of the default briefing",
     )
     p_rerun.add_argument("--open", action="store_true", help="Open the new draft in your browser")
     p_rerun.add_argument(
-        "--queue-library", action="store_true",
+        "--queue-library",
+        action="store_true",
         help="Add remaining paywalled cited DOIs to the paywalled library pickup list",
     )
     p_rerun.set_defaults(func=cmd_rerun)
@@ -409,14 +444,24 @@ def build_parser() -> argparse.ArgumentParser:
         help="Re-run a manifest's queries and list new direct records; rewrites only with --rewrite",
     )
     p_refresh.add_argument("manifest", help="Path to the .json manifest a draft run wrote")
-    p_refresh.add_argument("--rewrite", action="store_true",
-                           help="Rewrite the briefing with the new records, into <stem>-refresh.json")
-    p_refresh.add_argument("--long", action="store_true",
-                           help="With --rewrite, write the journal-style Review instead of the briefing")
-    p_refresh.add_argument("--open", action="store_true",
-                           help="With --rewrite, open the new draft in your browser")
-    p_refresh.add_argument("--queue-library", action="store_true",
-                           help="With --rewrite, add paywalled cited DOIs to the paywalled library pickup list")
+    p_refresh.add_argument(
+        "--rewrite",
+        action="store_true",
+        help="Rewrite the briefing with the new records, into <stem>-refresh.json",
+    )
+    p_refresh.add_argument(
+        "--long",
+        action="store_true",
+        help="With --rewrite, write the journal-style Review instead of the briefing",
+    )
+    p_refresh.add_argument(
+        "--open", action="store_true", help="With --rewrite, open the new draft in your browser"
+    )
+    p_refresh.add_argument(
+        "--queue-library",
+        action="store_true",
+        help="With --rewrite, add paywalled cited DOIs to the paywalled library pickup list",
+    )
     p_refresh.set_defaults(func=cmd_refresh)
 
     p_queue = sub.add_parser("queue", help="(Re)build and optionally open the drafts review index")
@@ -426,7 +471,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_demo = sub.add_parser("demo", help="Render a built-in sample (no API calls) to preview the design")
     p_demo.add_argument("-o", "--output", help="Output HTML path (default: demo.html)")
     p_demo.add_argument(
-        "--long", action="store_true",
+        "--long",
+        action="store_true",
         help="Render the parked Review sample instead of the briefing",
     )
     p_demo.add_argument("--open", action="store_true", help="Open the sample in your browser")
@@ -449,8 +495,11 @@ def _make_output_unicode_safe() -> None:
     Replacing unencodable characters loses a glyph; raising loses the article.
     """
     for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if not callable(reconfigure):
+            continue
         try:
-            stream.reconfigure(encoding="utf-8", errors="replace")
+            reconfigure(encoding="utf-8", errors="replace")
         except (AttributeError, ValueError, OSError):
             pass  # already fine, or not a real stream (captured in tests)
 
@@ -464,4 +513,3 @@ def main(argv: list[str] | None = None) -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
-

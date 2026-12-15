@@ -36,24 +36,45 @@ def items() -> list[dict]:
         for k in sorted(a, key=int):
             if b.get(k) != a[k]:
                 p = drafts[s].papers[int(k) - 1]
-                out.append({"id": f"R:{short(s)}:{k}", "area": "relevance", "stem": s, "key": k,
-                            "topic": drafts[s].topic, "options": REL_OPTS,
-                            "models": {"opus55": a[k], "fable": b.get(k)},
-                            "title": p.title, "venue": p.venue, "year": p.year,
-                            "text": (p.abstract or "")[:1400]})
+                out.append(
+                    {
+                        "id": f"R:{short(s)}:{k}",
+                        "area": "relevance",
+                        "stem": s,
+                        "key": k,
+                        "topic": drafts[s].topic,
+                        "options": REL_OPTS,
+                        "models": {"opus55": a[k], "fable": b.get(k)},
+                        "title": p.title,
+                        "venue": p.venue,
+                        "year": p.year,
+                        "text": (p.abstract or "")[:1400],
+                    }
+                )
     d = load_json(os.path.join(OUT, "design.json"))
     import design as D
+
     for s in sorted(d["regex"]):
         a, b = d["ref_opus55"][s]["labels"], d["ref_sonnet"][s]["labels"]
         for k in sorted(a, key=int):
             if b.get(k) != a[k]:
                 p = drafts[s].papers[int(k) - 1]
-                out.append({"id": f"D:{short(s)}:{k}", "area": "design", "stem": s, "key": k,
-                            "topic": drafts[s].topic, "options": list(D.LABELS),
-                            "models": {"opus55": a[k], "sonnet": b.get(k)},
-                            "title": p.title, "venue": p.venue, "year": p.year,
-                            "types": list(p.publication_types or []),
-                            "text": (p.abstract or "")[:1400]})
+                out.append(
+                    {
+                        "id": f"D:{short(s)}:{k}",
+                        "area": "design",
+                        "stem": s,
+                        "key": k,
+                        "topic": drafts[s].topic,
+                        "options": list(D.LABELS),
+                        "models": {"opus55": a[k], "sonnet": b.get(k)},
+                        "title": p.title,
+                        "venue": p.venue,
+                        "year": p.year,
+                        "types": list(p.publication_types or []),
+                        "text": (p.abstract or "")[:1400],
+                    }
+                )
     c = load_json(os.path.join(OUT, "claims.json"))
     a, b = c["ref_opus55"][0]["verdicts"], c["ref_fable"][0]["verdicts"]
     claims = {x["id"]: x for x in c["claims"]}
@@ -65,23 +86,37 @@ def items() -> list[dict]:
         both_flag = not split and bi(a[k]["verdict"]) == "flag"
         if split or both_flag:
             cl = claims[k]
-            out.append({"id": f"C:{short(cl['stem'])}:{k.rsplit('/', 1)[1]}", "area": "claims",
-                        "claim_id": k, "topic": cl["topic"], "options": CLAIM_OPTS,
-                        "why": "split" if split else "both flagged",
-                        "models": {"opus55": f"{a[k]['verdict']}: {a[k]['problem']}",
-                                   "fable": f"{b[k]['verdict']}: {b[k]['problem']}"},
-                        "sentence": cl["sentence"],
-                        "text": "\n\n".join(f"[{i}] {cl['titles'][str(i)]}\n{cl['material'][str(i)][:2500]}"
-                                            for i in cl["cited"])})
+            out.append(
+                {
+                    "id": f"C:{short(cl['stem'])}:{k.rsplit('/', 1)[1]}",
+                    "area": "claims",
+                    "claim_id": k,
+                    "topic": cl["topic"],
+                    "options": CLAIM_OPTS,
+                    "why": "split" if split else "both flagged",
+                    "models": {
+                        "opus55": f"{a[k]['verdict']}: {a[k]['problem']}",
+                        "fable": f"{b[k]['verdict']}: {b[k]['problem']}",
+                    },
+                    "sentence": cl["sentence"],
+                    "text": "\n\n".join(
+                        f"[{i}] {cl['titles'][str(i)]}\n{cl['material'][str(i)][:2500]}" for i in cl["cited"]
+                    ),
+                }
+            )
     return out
 
 
 def cmd_build():
     its = items()
     save_json(CARDS, its)
-    lines = ["# Hand check — Jev vs LLM evaluation", "",
-             f"{len(its)} items where the two reference models disagree (plus claims both flagged).",
-             "Write answers in `hand_answers.txt` as `ID: answer`, one per line.", ""]
+    lines = [
+        "# Hand check — Jev vs LLM evaluation",
+        "",
+        f"{len(its)} items where the two reference models disagree (plus claims both flagged).",
+        "Write answers in `hand_answers.txt` as `ID: answer`, one per line.",
+        "",
+    ]
     for it in its:
         lines += [f"## {it['id']}  ({it['area']})", "", f"**Question:** {it['topic']}", ""]
         if it["area"] == "claims":
@@ -90,8 +125,16 @@ def cmd_build():
             lines += [f"**Paper:** {it['title']} ({it.get('year')}; {it.get('venue')})", ""]
             if it.get("types"):
                 lines += [f"**Index types:** {', '.join(it['types'])}", ""]
-        lines += [f"**Models said:** " + "; ".join(f"{k}: {v}" for k, v in it["models"].items()), "",
-                  f"**Options:** {' / '.join(it['options'])}", "", "```", it["text"], "```", ""]
+        lines += [
+            "**Models said:** " + "; ".join(f"{k}: {v}" for k, v in it["models"].items()),
+            "",
+            f"**Options:** {' / '.join(it['options'])}",
+            "",
+            "```",
+            it["text"],
+            "```",
+            "",
+        ]
     with open(MD, "w", encoding="utf-8") as f:
         f.write("\n".join(lines))
     if not os.path.exists(ANSWERS):

@@ -6,7 +6,7 @@ Sourced evidence briefings from a question. GitHub `bartholomewtj/evidence-brief
 
 - `README.md` — architecture, pipeline overview, CLI usage, and tests
 - `articlegen/` — Python package (CLI, scholarly search, curation, writer, deterministic verifier, renderer, web server)
-- `tests/` — offline test suite (`test_offline.py`, `test_journal_conformance.py`, `test_replays.py`, `test_privacy_hygiene.py`)
+- `tests/` — offline pytest suite (domain `test_*.py` modules plus `test_journal_conformance.py`, `test_replays.py`, `test_privacy_hygiene.py`)
 - `tools/` — evaluation scripts and benchmarks
 - `docs/` — pipeline diagram and evaluation report
 - `Dockerfile`, `render.yaml`, `.env.sample` — hosted backend packaging and configuration
@@ -14,5 +14,5 @@ Sourced evidence briefings from a question. GitHub `bartholomewtj/evidence-brief
 ## Standing rules
 
 - Verify every statistic against the cited papers; never invent citations, DOIs, or figures.
-- Keep all offline tests (`test_offline.py`, `test_journal_conformance.py`, `test_replays.py`, `test_privacy_hygiene.py`) passing without API keys or network access.
+- Keep all offline tests (`pytest -q`, `test_journal_conformance.py`, `test_replays.py`, `test_privacy_hygiene.py`) passing without API keys or network access.
 - Never commit secrets, local paths, or private operational notes.

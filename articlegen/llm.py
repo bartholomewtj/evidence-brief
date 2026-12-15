@@ -44,7 +44,6 @@ from __future__ import annotations
 import json
 import os
 import sys
-import time
 
 # Claude Fable 5 is the top of the Claude 5 family, above Opus in capability.
 # `claude-opus-5` and `claude-opus-4-8` still work if you pass them with
@@ -115,10 +114,13 @@ CLAUDE_CLI_PREFIX = "cli:"
 # what actually suppresses them; --tools alone does not.
 CLAUDE_CLI_BASE_ARGS = (
     "--print",
-    "--output-format", "json",
-    "--tools", "",
+    "--output-format",
+    "json",
+    "--tools",
+    "",
     "--strict-mcp-config",
-    "--mcp-config", '{"mcpServers":{}}',
+    "--mcp-config",
+    '{"mcpServers":{}}',
 )
 # Subscription time is not billed per token, so there is no reason to buy a
 # cheaper answer — unlike the metered paths, where effort is a cost decision.
@@ -198,9 +200,9 @@ def resolve_provider(model: str | None = None, api_key: str | None = None) -> tu
         # is a CLI alias ("opus", "sonnet") that would otherwise fall through to
         # the default provider under a name it does not recognise.
         if model.startswith(CLAUDE_CLI_PREFIX):
-            return "claude-cli", model[len(CLAUDE_CLI_PREFIX):] or CLAUDE_CLI_DEFAULT_MODEL
+            return "claude-cli", model[len(CLAUDE_CLI_PREFIX) :] or CLAUDE_CLI_DEFAULT_MODEL
         if model.startswith(GEMINI_CLI_PREFIX):
-            return "gemini-cli", model[len(GEMINI_CLI_PREFIX):] or GEMINI_CLI_DEFAULT_MODEL
+            return "gemini-cli", model[len(GEMINI_CLI_PREFIX) :] or GEMINI_CLI_DEFAULT_MODEL
         # Checked before the `claude` prefix: OpenRouter re-sells other
         # providers' models as `vendor/model`, and `anthropic/claude-sonnet-5`
         # sent to Anthropic's own SDK is a 404. The slash is what makes a name
@@ -266,6 +268,7 @@ def generate_json(
 
 # -------------------------------------------------- shared response handling
 
+
 def _clean_json_text(text: str) -> str:
     """Strip a markdown code fence from a reply that should be a bare object.
 
@@ -283,6 +286,7 @@ def _clean_json_text(text: str) -> str:
 
 
 # ---------------------------------------------------------------- claude cli
+
 
 def _extract_json_object(text: str) -> str:
     """Pull the first complete JSON object out of a reply that also has prose.
@@ -316,7 +320,7 @@ def _extract_json_object(text: str) -> str:
         elif ch == "}":
             depth -= 1
             if depth == 0:
-                return text[start:i + 1]
+                return text[start : i + 1]
     return text
 
 
@@ -351,7 +355,7 @@ def _repair_json_text(text: str) -> str:
                 j = i + 1
                 while j < n and text[j] in " \t\r\n":
                     j += 1
-                if j < n and text[j] in ('"', '{', '['):
+                if j < n and text[j] in ('"', "{", "["):
                     out.append(",")
             elif ch == "\n":
                 out.append("\\n")
@@ -376,7 +380,7 @@ def _repair_json_text(text: str) -> str:
             j = i + 1
             while j < n and text[j] in " \t\r\n":
                 j += 1
-            if j < n and text[j] in ('"', '{', '['):
+            if j < n and text[j] in ('"', "{", "["):
                 out.append(",")
         else:
             out.append(ch)
@@ -461,10 +465,14 @@ def _claude_cli_generate(prompt: str, schema: dict, system: str | None, model: s
         "Your instructions and the schema you must satisfy arrive in the message."
     )
     args = [
-        exe, *CLAUDE_CLI_BASE_ARGS,
-        "--model", model,
-        "--effort", CLAUDE_CLI_EFFORT,
-        "--system-prompt", contract,
+        exe,
+        *CLAUDE_CLI_BASE_ARGS,
+        "--model",
+        model,
+        "--effort",
+        CLAUDE_CLI_EFFORT,
+        "--system-prompt",
+        contract,
     ]
 
     # Same belt-and-braces as the OpenRouter path, and here it is the
@@ -491,8 +499,13 @@ def _claude_cli_generate(prompt: str, schema: dict, system: str | None, model: s
         try:
             with tempfile.TemporaryDirectory() as scratch:
                 proc = subprocess.run(
-                    args, input=stdin_text, cwd=scratch, capture_output=True,
-                    text=True, encoding="utf-8", timeout=CLAUDE_CLI_TIMEOUT,
+                    args,
+                    input=stdin_text,
+                    cwd=scratch,
+                    capture_output=True,
+                    text=True,
+                    encoding="utf-8",
+                    timeout=CLAUDE_CLI_TIMEOUT,
                 )
         except subprocess.TimeoutExpired:
             raise RuntimeError(
@@ -533,7 +546,8 @@ def _claude_cli_generate(prompt: str, schema: dict, system: str | None, model: s
             # both wrap a subscription, only one shows the unexplained input.
             f"sent[{_prompt_size(stdin_text)}] "
             f"({envelope.get('duration_ms', 0) / 1000:.1f}s)",
-            file=sys.stderr, flush=True,
+            file=sys.stderr,
+            flush=True,
         )
         return envelope, _extract_json_object(_clean_json_text(envelope.get("result") or ""))
 
@@ -552,12 +566,14 @@ def _claude_cli_generate(prompt: str, schema: dict, system: str | None, model: s
             print(
                 f"[articlegen] claude-cli {model} returned near-miss JSON; "
                 f"repaired deterministically ({exc})",
-                file=sys.stderr, flush=True,
+                file=sys.stderr,
+                flush=True,
             )
             return repaired
         print(
             f"[articlegen] claude-cli {model} replied with non-JSON; retrying once",
-            file=sys.stderr, flush=True,
+            file=sys.stderr,
+            flush=True,
         )
 
     envelope, cleaned = _run(_CLI_JSON_RETRY + preamble + prompt + _CLI_JSON_DEMAND)
@@ -569,7 +585,8 @@ def _claude_cli_generate(prompt: str, schema: dict, system: str | None, model: s
             print(
                 f"[articlegen] claude-cli {model} returned near-miss JSON; "
                 f"repaired deterministically ({exc})",
-                file=sys.stderr, flush=True,
+                file=sys.stderr,
+                flush=True,
             )
             return repaired
         raise RuntimeError(
@@ -582,6 +599,7 @@ def _claude_cli_generate(prompt: str, schema: dict, system: str | None, model: s
 
 
 # ---------------------------------------------------------------- gemini cli
+
 
 def _gemini_cli_generate(prompt: str, schema: dict, system: str | None, model: str) -> dict:
     """Generate via `agy -p`, so the call is drawn from a Gemini subscription.
@@ -631,19 +649,28 @@ def _gemini_cli_generate(prompt: str, schema: dict, system: str | None, model: s
                 # The whole prompt arrives as an inlined file. See the note at
                 # GEMINI_CLI_PREFIX for why neither stdin nor a plain argument
                 # can carry it.
-                "-p", f"@{prompt_path}",
-                "--add-dir", scratch,
-                "--model", model,
-                "--output-format", "json",
-                "--json-schema", schema_path,
+                "-p",
+                f"@{prompt_path}",
+                "--add-dir",
+                scratch,
+                "--model",
+                model,
+                "--output-format",
+                "json",
+                "--json-schema",
+                schema_path,
                 # Sources are arbitrary text and a paragraph can begin with a
                 # slash; nothing in a prompt should be read as a command.
                 "--disable-slash-commands",
             ]
             try:
                 proc = subprocess.run(
-                    args, cwd=scratch, capture_output=True, text=True,
-                    encoding="utf-8", timeout=GEMINI_CLI_TIMEOUT,
+                    args,
+                    cwd=scratch,
+                    capture_output=True,
+                    text=True,
+                    encoding="utf-8",
+                    timeout=GEMINI_CLI_TIMEOUT,
                 )
             except subprocess.TimeoutExpired:
                 raise RuntimeError(
@@ -692,7 +719,8 @@ def _gemini_cli_generate(prompt: str, schema: dict, system: str | None, model: s
             f"sent[{_prompt_size(prompt_text)} "
             f"schema={len(json.dumps(schema))}] "
             f"({envelope.get('duration_seconds', 0):.1f}s)",
-            file=sys.stderr, flush=True,
+            file=sys.stderr,
+            flush=True,
         )
         structured = envelope.get("structured_output")
         text = _extract_json_object(_clean_json_text(envelope.get("response") or ""))
@@ -706,7 +734,8 @@ def _gemini_cli_generate(prompt: str, schema: dict, system: str | None, model: s
     except json.JSONDecodeError:
         print(
             f"[articlegen] gemini-cli {model} replied with non-JSON; retrying once",
-            file=sys.stderr, flush=True,
+            file=sys.stderr,
+            flush=True,
         )
 
     envelope, cleaned, structured = _run(_CLI_JSON_RETRY + preamble + prompt + _CLI_JSON_DEMAND)
@@ -716,8 +745,7 @@ def _gemini_cli_generate(prompt: str, schema: dict, system: str | None, model: s
         return json.loads(cleaned)
     except json.JSONDecodeError as exc:
         raise RuntimeError(
-            f"{model} did not return valid JSON via `agy`, twice: {exc}\n"
-            f"First 500 chars: {cleaned[:500]!r}"
+            f"{model} did not return valid JSON via `agy`, twice: {exc}\nFirst 500 chars: {cleaned[:500]!r}"
         ) from exc
 
 
@@ -772,7 +800,7 @@ _REFUSAL_FALLBACK_BETA = "server-side-fallback-2026-07-01"
 _CHARS_PER_TOKEN = 4
 
 
-def _prompt_size(*parts: str) -> str:
+def _prompt_size(*parts: str | None) -> str:
     chars = sum(len(p) for p in parts if p)
     return f"chars={chars} ~tok={chars // _CHARS_PER_TOKEN}"
 
@@ -899,7 +927,7 @@ def _openrouter_provider_routing(model: str) -> dict:
     Everything else keeps open routing, where competing providers are the
     point and the advertised capability is trustworthy enough.
     """
-    routing = {"require_parameters": True}
+    routing: dict[str, object] = {"require_parameters": True}
     if model.startswith("anthropic/"):
         routing["order"] = list(ANTHROPIC_ROUTES)
         routing["only"] = list(ANTHROPIC_ROUTES)
@@ -922,8 +950,13 @@ def _openrouter_max_tokens(model: str, deep: bool) -> int:
 
 
 def _openrouter_generate(
-    prompt: str, schema: dict, system: str | None, model: str, deep: bool,
-    api_key: str | None = None, allow_fallback: bool = True,
+    prompt: str,
+    schema: dict,
+    system: str | None,
+    model: str,
+    deep: bool,
+    api_key: str | None = None,
+    allow_fallback: bool = True,
 ) -> dict:
     import requests
 
@@ -938,8 +971,8 @@ def _openrouter_generate(
     # real constraint, but OpenRouter fronts many providers and the weaker ones
     # treat a schema as a hint, so the schema goes in the prompt too.
     system_instruction = (
-        (system or "") +
-        "\n\nIMPORTANT: You must respond ONLY with a valid JSON object matching this schema. "
+        (system or "")
+        + "\n\nIMPORTANT: You must respond ONLY with a valid JSON object matching this schema. "
         "Do NOT enclose in backticks or markdown fences. Do NOT output any conversational text or commentary.\n"
         f"JSON Schema:\n{json.dumps(schema)}"
     )
@@ -1035,13 +1068,17 @@ def _openrouter_generate(
     if finish == "content_filter" or native_finish == "refusal":
         if allow_fallback and model != OPENROUTER_REFUSAL_FALLBACK:
             print(
-                f"[articlegen] {model} declined this request; retrying on "
-                f"{OPENROUTER_REFUSAL_FALLBACK}",
+                f"[articlegen] {model} declined this request; retrying on {OPENROUTER_REFUSAL_FALLBACK}",
                 file=sys.stderr,
                 flush=True,
             )
             return _openrouter_generate(
-                prompt, schema, system, OPENROUTER_REFUSAL_FALLBACK, deep, api_key,
+                prompt,
+                schema,
+                system,
+                OPENROUTER_REFUSAL_FALLBACK,
+                deep,
+                api_key,
                 allow_fallback=False,
             )
         # Reached only when the fallback itself declined, or when the requested
@@ -1071,7 +1108,8 @@ def _openrouter_generate(
         f"cached={(usage.get('prompt_tokens_details') or {}).get('cached_tokens', 0)} "
         f"out={usage.get('completion_tokens', 0)} "
         f"sent[{_prompt_size(system, prompt)}]",
-        file=sys.stderr, flush=True,
+        file=sys.stderr,
+        flush=True,
     )
 
     text_response = (choices[0].get("message") or {}).get("content") or ""

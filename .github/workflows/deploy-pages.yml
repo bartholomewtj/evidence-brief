@@ -42,10 +42,10 @@ jobs:
           python-version: "3.12"
 
       - name: Install
-        run: pip install -e .
+        run: pip install -e ".[dev]"
 
       - name: Offline tests
-        run: python tests/test_offline.py
+        run: pytest -q
 
       - name: Journal format conformance
         run: python tests/test_journal_conformance.py

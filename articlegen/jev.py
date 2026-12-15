@@ -34,7 +34,8 @@ from __future__ import annotations
 
 import concurrent.futures as cf
 import os
-from typing import Callable, Iterable
+from collections.abc import Callable, Iterable
+from typing import Any
 
 FEATURES = ("prescreen", "trim", "passages")
 JEV_MODEL = os.environ.get("ARTICLEGEN_JEV_MODEL", "jev-1.14.0")
@@ -53,7 +54,7 @@ PASSAGE_BUDGET = 8000
 # earlier writer runs had cited.
 TRIM_MIN_ANSWER_EVIDENCE = 0.1
 
-_ON_SUBJECT = {
+_ON_SUBJECT: dict[str, Any] = {
     "instructions": (
         "Is `core_subject` what `paper` itself studies — its main exposure, "
         "intervention or object of study — rather than a passing mention in the "
@@ -64,7 +65,7 @@ _ON_SUBJECT = {
         "false": "`core_subject` is absent, incidental, or one example among many.",
     },
 }
-_ANSWER_EVIDENCE = {
+_ANSWER_EVIDENCE: dict[str, Any] = {
     "instructions": (
         "Does `paper.abstract` state results usable in a direct answer to "
         "`question` (an effect, an association, or a clear null finding)?"
@@ -109,8 +110,9 @@ def _paper_state(topic: str, core: str, paper) -> dict:
     }
 
 
-def judge_papers(topic: str, core_entity: str, papers: list, log: Callable[[str], None],
-                 *, client=None, workers: int = 8) -> dict[int, dict] | None:
+def judge_papers(
+    topic: str, core_entity: str, papers: list, log: Callable[[str], None], *, client=None, workers: int = 8
+) -> dict[int, dict] | None:
     """{1-based index: {on_subject, answer_evidence}} or None if Jev failed.
 
     One request per paper: Jev's context-rot guidance is to send only what a
@@ -120,21 +122,21 @@ def judge_papers(topic: str, core_entity: str, papers: list, log: Callable[[str]
         return {}
     try:
         from typesafe_sdk import Noul, TypeSafeClient
+
         client = client or TypeSafeClient(timeout=120.0)
-        questions = {"on_subject": Noul(**_ON_SUBJECT),
-                     "answer_evidence": Noul(**_ANSWER_EVIDENCE)}
+        questions = {"on_subject": Noul(**_ON_SUBJECT), "answer_evidence": Noul(**_ANSWER_EVIDENCE)}
 
         def ask(item):
             i, p = item
-            r = client.system_one(state=_paper_state(topic, core_entity, p),
-                                  questions=questions, model=JEV_MODEL)
+            r = client.system_one(
+                state=_paper_state(topic, core_entity, p), questions=questions, model=JEV_MODEL
+            )
             return i, {k: float(r.nouls[k].noul) for k in questions}
 
         with cf.ThreadPoolExecutor(max_workers=workers) as ex:
             return dict(ex.map(ask, enumerate(papers, start=1)))
     except Exception as exc:  # noqa: BLE001 - Jev is an optimisation, never a gate
-        log(f"  Jev judgments failed ({type(exc).__name__}: {str(exc)[:120]}); "
-            "continuing without them.")
+        log(f"  Jev judgments failed ({type(exc).__name__}: {str(exc)[:120]}); continuing without them.")
         return None
 
 
@@ -142,9 +144,13 @@ def prescreened(judgments: dict[int, dict], threshold: float = PRESCREEN_MAX_ON_
     return {i for i, j in judgments.items() if j["on_subject"] <= threshold}
 
 
-def prescreen_curate(papers: list, judgments: dict[int, dict],
-                     curate: Callable[[list], dict], log: Callable[[str], None],
-                     threshold: float = PRESCREEN_MAX_ON_SUBJECT) -> tuple[dict, int]:
+def prescreen_curate(
+    papers: list,
+    judgments: dict[int, dict],
+    curate: Callable[[list], dict],
+    log: Callable[[str], None],
+    threshold: float = PRESCREEN_MAX_ON_SUBJECT,
+) -> tuple[dict, int]:
     """Label Jev's confident tangentials, send the rest to `curate`.
 
     Returns (curation, n_prescreened) with `curate_sources`'s contract: 1-based
@@ -166,22 +172,28 @@ def prescreen_curate(papers: list, judgments: dict[int, dict],
         relevance[rest[j - 1]] = label
     mri = sub.get("most_relevant_index")
     mri = rest[mri - 1] if isinstance(mri, int) and 1 <= mri <= len(rest) else None
-    counts = {lab: sum(1 for v in relevance.values() if v == lab)
-              for lab in ("direct", "related", "tangential")}
-    log(f"  Jev pre-screen: {len(tangential)} of {len(papers)} records set aside as "
-        f"background; the curator labelled the other {len(rest)}.")
+    counts = {
+        lab: sum(1 for v in relevance.values() if v == lab) for lab in ("direct", "related", "tangential")
+    }
+    log(
+        f"  Jev pre-screen: {len(tangential)} of {len(papers)} records set aside as "
+        f"background; the curator labelled the other {len(rest)}."
+    )
     return {"relevance": relevance, "most_relevant_index": mri, "counts": counts}, len(tangential)
 
 
-def hidden_related(relevance: dict[int, str], judgments: dict[int, dict],
-                   threshold: float = TRIM_MIN_ANSWER_EVIDENCE) -> list[int]:
+def hidden_related(
+    relevance: dict[int, str], judgments: dict[int, dict], threshold: float = TRIM_MIN_ANSWER_EVIDENCE
+) -> list[int]:
     """`related` sources to keep out of the writer's prompt. Never a direct one."""
-    return sorted(i for i, label in relevance.items()
-                  if label == "related" and i in judgments
-                  and judgments[i]["answer_evidence"] < threshold)
+    return sorted(
+        i
+        for i, label in relevance.items()
+        if label == "related" and i in judgments and judgments[i]["answer_evidence"] < threshold
+    )
 
 
-_PASSAGE = {
+_PASSAGE: dict[str, Any] = {
     "instructions": (
         "Does `passage` (from the full text of `paper_title`) report results, "
         "effect sizes, numbers of participants, or conclusions that bear on "
@@ -198,8 +210,8 @@ def split_passages(text: str) -> list[str]:
     """Paragraphs, with long ones cut at sentence ends into ~900-char pieces.
     Section headings are dropped: the cut text is no longer in sections."""
     import re
-    paras = [p.strip() for p in re.split(r"\n\s*\n", text)
-             if p.strip() and not p.strip().startswith("## ")]
+
+    paras = [p.strip() for p in re.split(r"\n\s*\n", text) if p.strip() and not p.strip().startswith("## ")]
     out = []
     for para in paras:
         if len(para) <= 1200:
@@ -216,8 +228,9 @@ def split_passages(text: str) -> list[str]:
     return out
 
 
-def keep_passages(passages: list[str], scores: list[float],
-                  min_p: float = PASSAGE_MIN_RESULTS, budget: int = PASSAGE_BUDGET) -> str:
+def keep_passages(
+    passages: list[str], scores: list[float], min_p: float = PASSAGE_MIN_RESULTS, budget: int = PASSAGE_BUDGET
+) -> str:
     """Best-scoring passages that fit the budget, back in document order."""
     order = sorted(range(len(passages)), key=lambda i: -scores[i])
     keep, used = set(), 0
@@ -231,8 +244,15 @@ def keep_passages(passages: list[str], scores: list[float],
     return "\n\n".join(passages[i] for i in sorted(keep))
 
 
-def trim_excerpts(topic: str, papers: list, excerpts: dict[int, str], log: Callable[[str], None],
-                  *, client=None, workers: int = 8) -> list[int]:
+def trim_excerpts(
+    topic: str,
+    papers: list,
+    excerpts: dict[int, str],
+    log: Callable[[str], None],
+    *,
+    client=None,
+    workers: int = 8,
+) -> list[int]:
     """Replace each fetched paper's full text with its Jev-selected passages.
 
     `excerpts` is `sources.full_text_excerpts(papers)` — the text the writer
@@ -241,6 +261,7 @@ def trim_excerpts(topic: str, papers: list, excerpts: dict[int, str], log: Calla
     """
     try:
         from typesafe_sdk import Noul, TypeSafeClient
+
         client = client or TypeSafeClient(timeout=120.0)
         q = {"results": Noul(**_PASSAGE)}
         cut = []
@@ -250,10 +271,11 @@ def trim_excerpts(topic: str, papers: list, excerpts: dict[int, str], log: Calla
             passages = split_passages(text)
 
             def ask(passage, idx=idx):
-                r = client.system_one(state={"question": topic,
-                                             "paper_title": papers[idx - 1].title or "",
-                                             "passage": passage},
-                                      questions=q, model=JEV_MODEL)
+                r = client.system_one(
+                    state={"question": topic, "paper_title": papers[idx - 1].title or "", "passage": passage},
+                    questions=q,
+                    model=JEV_MODEL,
+                )
                 return float(r.nouls["results"].noul)
 
             with cf.ThreadPoolExecutor(max_workers=workers) as ex:
@@ -263,10 +285,11 @@ def trim_excerpts(topic: str, papers: list, excerpts: dict[int, str], log: Calla
                 papers[idx - 1].full_text = kept
                 cut.append(idx)
         if cut:
-            log(f"  Jev passages: cut the full text of {len(cut)} source(s) to the "
-                f"passages that report results (at most {PASSAGE_BUDGET:,} characters each).")
+            log(
+                f"  Jev passages: cut the full text of {len(cut)} source(s) to the "
+                f"passages that report results (at most {PASSAGE_BUDGET:,} characters each)."
+            )
         return cut
     except Exception as exc:  # noqa: BLE001
-        log(f"  Jev passage trim failed ({type(exc).__name__}: {str(exc)[:120]}); "
-            "using the full excerpts.")
+        log(f"  Jev passage trim failed ({type(exc).__name__}: {str(exc)[:120]}); using the full excerpts.")
         return []

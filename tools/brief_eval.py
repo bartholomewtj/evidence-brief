@@ -43,7 +43,10 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from articlegen.llm import generate_json  # noqa: E402
 from articlegen.pipeline import (  # noqa: E402
-    Draft, enforce_statistics, enforce_style, generate_draft,
+    Draft,
+    enforce_statistics,
+    enforce_style,
+    generate_draft,
 )
 from articlegen.render import render_article, render_markdown  # noqa: E402
 from articlegen.sources import full_text_excerpts  # noqa: E402
@@ -54,34 +57,33 @@ JUDGE_MODEL = "cli:opus"
 
 DIMENSIONS = {
     "answer": "The opening answer states plainly what the evidence shows for the "
-              "question as asked — direction, rough size and how sure — in a way a "
-              "busy reader could act on or forward. Mush ('may', 'appears', 'remains "
-              "uncertain' piled up without a verdict) scores low; a crisp, calibrated "
-              "verdict scores high.",
+    "question as asked — direction, rough size and how sure — in a way a "
+    "busy reader could act on or forward. Mush ('may', 'appears', 'remains "
+    "uncertain' piled up without a verdict) scores low; a crisp, calibrated "
+    "verdict scores high.",
     "synthesis": "Findings integrate the evidence: they say where studies agree, "
-                 "where they disagree and why, and weigh stronger designs above weaker "
-                 "ones. A list of one-study-per-bullet summaries scores low.",
+    "where they disagree and why, and weigh stronger designs above weaker "
+    "ones. A list of one-study-per-bullet summaries scores low.",
     "specificity": "The decisive numbers are there and interpretable: effect sizes with "
-                   "units or comparators, sample sizes, follow-up, absolute differences "
-                   "where available. Vague magnitude where the sources give numbers "
-                   "scores low; numbers dumped without meaning also score low.",
+    "units or comparators, sample sizes, follow-up, absolute differences "
+    "where available. Vague magnitude where the sources give numbers "
+    "scores low; numbers dumped without meaning also score low.",
     "calibration": "Each claim's confidence matches its evidence (design, size, "
-                   "consistency, directness). Overstating a single small study scores "
-                   "low; hedging a consistent body of RCTs into vagueness also scores low. "
-                   "Certainty is visible to the reader, not buried.",
+    "consistency, directness). Overstating a single small study scores "
+    "low; hedging a consistent body of RCTs into vagueness also scores low. "
+    "Certainty is visible to the reader, not buried.",
     "faithfulness": "Every factual claim and figure is supported by the cited source "
-                    "material shown below, attributed to the right source. Any claim the "
-                    "material does not support, or a figure credited to the wrong source, "
-                    "is a serious defect.",
+    "material shown below, attributed to the right source. Any claim the "
+    "material does not support, or a figure credited to the wrong source, "
+    "is a serious defect.",
     "coverage": "It uses the most important evidence available in the cited material "
-                "(the largest or best-designed studies, systematic reviews) and addresses "
-                "the main outcomes the question asks about, including harms where relevant.",
-    "gaps": "The open questions are specific, decision-relevant and not restatements "
-            "of the findings.",
+    "(the largest or best-designed studies, systematic reviews) and addresses "
+    "the main outcomes the question asks about, including harms where relevant.",
+    "gaps": "The open questions are specific, decision-relevant and not restatements of the findings.",
     "readability": "Clear, concise and scannable for a professional: no repetition, no "
-                   "padding, defined jargon, sensible order, professional tone.",
+    "padding, defined jargon, sensible order, professional tone.",
     "usefulness": "Overall value to a clinician, policy-maker or researcher with three "
-                  "minutes: would they trust it and know more than before?",
+    "minutes: would they trust it and know more than before?",
 }
 
 _JUDGE_SCHEMA = {
@@ -98,8 +100,7 @@ _JUDGE_SCHEMA = {
         "biggest_weakness": {"type": "string"},
         "biggest_strength": {"type": "string"},
     },
-    "required": ["scores", "overall", "unsupported_claims", "biggest_weakness",
-                 "biggest_strength"],
+    "required": ["scores", "overall", "unsupported_claims", "biggest_weakness", "biggest_strength"],
     "additionalProperties": False,
 }
 
@@ -128,8 +129,7 @@ _PAIR_SCHEMA = {
         "margin": {"type": "string", "enum": ["slight", "clear", "strong"]},
         "dimensions": {
             "type": "object",
-            "properties": {k: {"type": "string", "enum": ["A", "B", "tie"]}
-                           for k in DIMENSIONS},
+            "properties": {k: {"type": "string", "enum": ["A", "B", "tie"]} for k in DIMENSIONS},
             "required": list(DIMENSIONS),
             "additionalProperties": False,
         },
@@ -161,8 +161,15 @@ def _load(path: str) -> Draft:
 
 def _save(draft: Draft, out_dir: str, stem: str) -> None:
     os.makedirs(out_dir, exist_ok=True)
-    args = (draft.article, draft.papers, draft.topic, draft.curation,
-            draft.verification, draft.provenance, draft.style_report)
+    args = (
+        draft.article,
+        draft.papers,
+        draft.topic,
+        draft.curation,
+        draft.verification,
+        draft.provenance,
+        draft.style_report,
+    )
     with open(os.path.join(out_dir, stem + ".json"), "w", encoding="utf-8") as f:
         json.dump(draft.to_dict(), f, ensure_ascii=False, indent=1)
     with open(os.path.join(out_dir, stem + ".html"), "w", encoding="utf-8") as f:
@@ -172,6 +179,7 @@ def _save(draft: Draft, out_dir: str, stem: str) -> None:
 
 
 # ------------------------------------------------------------------ freeze
+
 
 def cmd_freeze(args) -> None:
     with open(args.topics, encoding="utf-8") as f:
@@ -185,9 +193,11 @@ def cmd_freeze(args) -> None:
         log_path = os.path.join(args.out, stem + ".log")
         t0 = time.time()
         with open(log_path, "w", encoding="utf-8") as log_f:
+
             def log(m: str) -> None:
                 log_f.write(m + "\n")
                 log_f.flush()
+
             draft = generate_draft(topic, model=args.model, log=log)
         _save(draft, args.out, stem)
         return f"done {stem} in {time.time() - t0:.0f}s: {draft.summary()}"
@@ -202,25 +212,35 @@ def cmd_freeze(args) -> None:
 
 # ------------------------------------------------------------------- write
 
+
 def replay_write(pool: Draft, model: str, log=lambda m: None) -> Draft:
     """The writer and both gates on a frozen pool. No search, no curation, no
     full-text fetch: the papers already carry the text the baseline saw."""
     papers = copy.deepcopy(pool.papers)
     curation = pool.curation
     writer_fn = write_briefing if is_briefing(pool.article) else write_article
-    article = writer_fn(pool.topic, papers, model=model, style_note="",
-                        curation=curation, api_key=None)
-    article, style_report = enforce_style(
-        article, model=model, log=log, papers=papers, curation=curation)
+    article = writer_fn(pool.topic, papers, model=model, style_note="", curation=curation, api_key=None)
+    article, style_report = enforce_style(article, model=model, log=log, papers=papers, curation=curation)
     article, verification, style_report = enforce_statistics(
-        article, papers, model=model, log=log, style_report=style_report,
-        direct_sources=((curation or {}).get("counts") or {}).get("direct"))
+        article,
+        papers,
+        model=model,
+        log=log,
+        style_report=style_report,
+        direct_sources=((curation or {}).get("counts") or {}).get("direct"),
+    )
     provenance = dict(pool.provenance)
     provenance["model"] = model
-    return Draft(topic=pool.topic, article=article, papers=papers,
-                 curation=curation, verification=verification,
-                 provenance=provenance, style_report=style_report,
-                 excerpts=full_text_excerpts(papers))
+    return Draft(
+        topic=pool.topic,
+        article=article,
+        papers=papers,
+        curation=curation,
+        verification=verification,
+        provenance=provenance,
+        style_report=style_report,
+        excerpts=full_text_excerpts(papers),
+    )
 
 
 def cmd_write(args) -> None:
@@ -252,8 +272,7 @@ def cmd_write(args) -> None:
 
 _NUM = re.compile(r"(?<![\w.])\d[\d,]*(?:\.\d+)?%?")
 _CITE = re.compile(r"\[(\d+(?:\s*[,–-]\s*\d+)*)\]")
-_HEDGES = ("may ", "might ", "appears", "suggest", "possibly", "uncertain",
-           "unclear", "limited", "could ")
+_HEDGES = ("may ", "might ", "appears", "suggest", "possibly", "uncertain", "unclear", "limited", "could ")
 
 
 def _finding_texts(article: dict) -> list[str]:
@@ -307,16 +326,17 @@ def metrics(draft: Draft) -> dict:
 
 # ------------------------------------------------------------------- judge
 
+
 def _source_material(draft: Draft) -> str:
     """Everything the writer was shown for the sources it cited, numbered the
     way the reader sees them (citation order)."""
-    refs = [r for r in draft.article.get("references") or []
-            if isinstance(r, int) and 1 <= r <= len(draft.papers)]
+    refs = [
+        r for r in draft.article.get("references") or [] if isinstance(r, int) and 1 <= r <= len(draft.papers)
+    ]
     blocks = []
     for n, idx in enumerate(refs, start=1):
         p = draft.papers[idx - 1]
-        block = (f"[{n}] {p.title} ({p.year or 'n.d.'}; {p.venue or 'unknown venue'})\n"
-                 f"Abstract: {p.abstract}")
+        block = f"[{n}] {p.title} ({p.year or 'n.d.'}; {p.venue or 'unknown venue'})\nAbstract: {p.abstract}"
         excerpt = (draft.excerpts or {}).get(idx)
         if excerpt:
             block += f"\nFull-text excerpt:\n{excerpt}"
@@ -327,10 +347,17 @@ def _source_material(draft: Draft) -> str:
 def _reader_text(draft: Draft) -> str:
     """The briefing body as Markdown, cut before Methods: the judge grades the
     synthesis, not the deterministic boilerplate under it."""
-    md = render_markdown(draft.article, draft.papers, draft.topic, draft.curation,
-                         draft.verification, draft.provenance, draft.style_report)
+    md = render_markdown(
+        draft.article,
+        draft.papers,
+        draft.topic,
+        draft.curation,
+        draft.verification,
+        draft.provenance,
+        draft.style_report,
+    )
     cut = re.search(r"^#+\s*Methods\b", md, flags=re.M)
-    body = md[:cut.start()] if cut else md
+    body = md[: cut.start()] if cut else md
     refs = re.search(r"^#+\s*References\b.*", md, flags=re.M | re.S)
     if refs:
         body += "\n\n" + refs.group(0)[:6000]
@@ -352,8 +379,7 @@ def judge_one(draft: Draft, model: str = JUDGE_MODEL) -> dict:
 
 
 def cmd_judge(args) -> None:
-    names = sorted(n for n in os.listdir(args.runs)
-                   if n.endswith(".json") and not n.endswith(".judge.json"))
+    names = sorted(n for n in os.listdir(args.runs) if n.endswith(".json") and not n.endswith(".judge.json"))
 
     def one(name: str) -> tuple[str, dict]:
         stem = name[:-5]
@@ -406,6 +432,7 @@ def summarise(run_dir: str) -> dict:
 
 # ----------------------------------------------------------------- compare
 
+
 def compare_pair(a: Draft, b: Draft, model: str = JUDGE_MODEL, seed: int = 0) -> dict:
     """One pairwise judgement in each order; returns the order-corrected votes."""
     rubric = "\n".join(f"- {k}: {v}" for k, v in DIMENSIONS.items())
@@ -429,17 +456,23 @@ def compare_pair(a: Draft, b: Draft, model: str = JUDGE_MODEL, seed: int = 0) ->
     ab = ask(a, b)
     ba = ask(b, a)
     flip = {"A": "B", "B": "A", "tie": "tie"}
-    ba_fixed = dict(ba, preferred=flip[ba["preferred"]],
-                    dimensions={k: flip[v] for k, v in ba["dimensions"].items()})
+    ba_fixed = dict(
+        ba, preferred=flip[ba["preferred"]], dimensions={k: flip[v] for k, v in ba["dimensions"].items()}
+    )
     return {"ab": ab, "ba": ba_fixed}
 
 
 def cmd_compare(args) -> None:
-    names = sorted(n for n in os.listdir(args.b)
-                   if n.endswith(".json") and not n.endswith((".judge.json", ".pair.json"))
-                   and os.path.exists(os.path.join(args.a, n)))
-    tag = args.tag or (os.path.basename(os.path.normpath(args.a)) + "-vs-"
-                       + os.path.basename(os.path.normpath(args.b)))
+    names = sorted(
+        n
+        for n in os.listdir(args.b)
+        if n.endswith(".json")
+        and not n.endswith((".judge.json", ".pair.json"))
+        and os.path.exists(os.path.join(args.a, n))
+    )
+    tag = args.tag or (
+        os.path.basename(os.path.normpath(args.a)) + "-vs-" + os.path.basename(os.path.normpath(args.b))
+    )
 
     def one(name: str):
         stem = name[:-5]
@@ -447,8 +480,7 @@ def cmd_compare(args) -> None:
         if os.path.exists(out):
             with open(out, encoding="utf-8") as f:
                 return stem, json.load(f)
-        res = compare_pair(_load(os.path.join(args.a, name)),
-                           _load(os.path.join(args.b, name)), args.model)
+        res = compare_pair(_load(os.path.join(args.a, name)), _load(os.path.join(args.b, name)), args.model)
         with open(out, "w", encoding="utf-8") as f:
             json.dump(res, f, ensure_ascii=False, indent=1)
         return stem, res
@@ -463,8 +495,7 @@ def cmd_compare(args) -> None:
                 print(f"FAILED: {type(exc).__name__}: {exc}", flush=True)
                 continue
             votes = [res["ab"]["preferred"], res["ba"]["preferred"]]
-            print(f"{stem[:40].ljust(42)} votes={votes} "
-                  f"margins={[res['ab']['margin'], res['ba']['margin']]}")
+            print(f"{stem[:40].ljust(42)} votes={votes} margins={[res['ab']['margin'], res['ba']['margin']]}")
             for v in votes:
                 wins[v] += 1
             for k in DIMENSIONS:

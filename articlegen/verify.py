@@ -69,7 +69,9 @@ _FIGURE_RE = re.compile(
     + r"|\b\d{1,3}%"
     + r"|\bn\s*=\s*\d+\b"
     + r"|\b(?:CI|p|d|OR|RR|HR)\s*=\s*-?\d+(?:\.\d+)?\b"
-    + r"|\b(?P<quantity>\d[\d,]*\s*-?\s*(?:" + _CLINICAL_UNITS + r")s?)\b",
+    + r"|\b(?P<quantity>\d[\d,]*\s*-?\s*(?:"
+    + _CLINICAL_UNITS
+    + r")s?)\b",
     re.IGNORECASE,
 )
 
@@ -91,11 +93,21 @@ def _normalize(token: str) -> str:
 # typeset abstracts carry the Unicode minus and thin or no-break spaces. On the
 # Oct 2026 eval writes, 31 of 34 pre-revision flags were these, each buying a
 # paid revision that could only make a correct figure worse.
-_TYPOGRAPHY = str.maketrans({
-    "·": ".", "⋅": ".", "∙": ".",   # middle dot, dot operator, bullet operator
-    "−": "-", "‐": "-", "‑": "-",   # minus sign, hyphen, non-breaking hyphen
-    " ": " ", " ": " ", " ": " ", " ": " ", " ": " ",
-})
+_TYPOGRAPHY = str.maketrans(
+    {
+        "·": ".",
+        "⋅": ".",
+        "∙": ".",  # middle dot, dot operator, bullet operator
+        "−": "-",
+        "‐": "-",
+        "‑": "-",  # minus sign, hyphen, non-breaking hyphen
+        " ": " ",
+        " ": " ",
+        " ": " ",
+        " ": " ",
+        " ": " ",
+    }
+)
 
 
 def _typeset(text: str) -> str:
@@ -124,7 +136,9 @@ def _found(figure: str, haystack: tuple[str, str, str], quantity: bool, is_range
             return False
         lo = m.group("lo")
         hi = m.group("hi")
-        return _found(lo, haystack, quantity=False, is_range=False) and _found(hi, haystack, quantity=False, is_range=False)
+        return _found(lo, haystack, quantity=False, is_range=False) and _found(
+            hi, haystack, quantity=False, is_range=False
+        )
 
     raw, nospace, nocomma = haystack
     norm = _normalize(figure)
@@ -245,20 +259,24 @@ def check_statistics(article: dict, papers: list[Paper]) -> dict:
                 continue
             if cited and _found(text, everything, quantity, is_range):
                 misattributed.append(text)
-                details.append({
-                    "figure": text,
-                    "kind": "misattributed",
-                    "sentence": sentence,
-                    "cited": list(cited),
-                })
+                details.append(
+                    {
+                        "figure": text,
+                        "kind": "misattributed",
+                        "sentence": sentence,
+                        "cited": list(cited),
+                    }
+                )
             else:
                 unverified.append(text)
-                details.append({
-                    "figure": text,
-                    "kind": "unverified",
-                    "sentence": sentence,
-                    "cited": list(cited),
-                })
+                details.append(
+                    {
+                        "figure": text,
+                        "kind": "unverified",
+                        "sentence": sentence,
+                        "cited": list(cited),
+                    }
+                )
 
     return {
         "unverified": unverified,
@@ -293,25 +311,29 @@ def revision_brief(verification: dict) -> str:
         kind = d["kind"]
         sent = d.get("sentence", "")
         if kind == "misattributed":
-            desc = f"Figure {fig!r} was found in the sources, but NOT in the source(s) cited by this sentence."
+            desc = (
+                f"Figure {fig!r} was found in the sources, but NOT in the source(s) cited by this sentence."
+            )
         else:
             desc = f"Figure {fig!r} was NOT found in any abstract or retrieved full text."
         lines.append(f"- [{kind}] {desc}")
         if sent:
             lines.append(f"  Sentence: {sent}")
 
-    lines.extend([
-        "",
-        "For each flagged sentence, apply EXACTLY one of these three permitted fixes:",
-        "1. Delete the figure and keep the claim in words.",
-        "2. Restate the quantity qualitatively (e.g., 'a substantial reduction', 'a minority of participants').",
-        "3. For a misattributed figure, move the citation to the source that actually reports it, or delete the figure if uncertain.",
-        "",
-        "PROHIBITIONS:",
-        "- You MUST NOT introduce any new number that is not already in the draft.",
-        "- You MUST NOT add any new source.",
-        "- You MUST NOT 'correct' a figure to a value you believe is right.",
-        "- Leave every block the brief does not name out of your reply entirely; anything you omit is kept exactly as it is.",
-        "- Every other '[N]' citation marker must survive exactly as it is and stay attached to the same claim.",
-    ])
+    lines.extend(
+        [
+            "",
+            "For each flagged sentence, apply EXACTLY one of these three permitted fixes:",
+            "1. Delete the figure and keep the claim in words.",
+            "2. Restate the quantity qualitatively (e.g., 'a substantial reduction', 'a minority of participants').",
+            "3. For a misattributed figure, move the citation to the source that actually reports it, or delete the figure if uncertain.",
+            "",
+            "PROHIBITIONS:",
+            "- You MUST NOT introduce any new number that is not already in the draft.",
+            "- You MUST NOT add any new source.",
+            "- You MUST NOT 'correct' a figure to a value you believe is right.",
+            "- Leave every block the brief does not name out of your reply entirely; anything you omit is kept exactly as it is.",
+            "- Every other '[N]' citation marker must survive exactly as it is and stay attached to the same claim.",
+        ]
+    )
     return "\n".join(lines)

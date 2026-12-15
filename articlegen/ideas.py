@@ -34,27 +34,32 @@ _IDEAS_SCHEMA = {
                     "population": {
                         "type": "string",
                         "description": "Who the question is about — the population or setting. "
-                                       "Empty string if the question does not specify one.",
+                        "Empty string if the question does not specify one.",
                     },
                     "intervention": {
                         "type": "string",
                         "description": "The intervention or exposure being asked about. Empty "
-                                       "string if the question does not specify one.",
+                        "string if the question does not specify one.",
                     },
                     "comparator": {
                         "type": "string",
                         "description": "What it is compared against (usual care, placebo, another "
-                                       "intervention). Empty string when there is no comparison.",
+                        "intervention). Empty string when there is no comparison.",
                     },
                     "outcome": {
                         "type": "string",
                         "description": "The outcome the question turns on. Empty string if the "
-                                       "question does not specify one.",
+                        "question does not specify one.",
                     },
                 },
                 "required": [
-                    "title", "angle", "search_terms",
-                    "population", "intervention", "comparator", "outcome",
+                    "title",
+                    "angle",
+                    "search_terms",
+                    "population",
+                    "intervention",
+                    "comparator",
+                    "outcome",
                 ],
                 "additionalProperties": False,
             },

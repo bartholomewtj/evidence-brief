@@ -131,17 +131,22 @@ articlegen web                      # the site, served locally; drafts land in d
 ## Tests
 
 ```bash
-python tests/test_offline.py
+pip install -e ".[dev]"
+
+pytest -q
 python tests/test_journal_conformance.py
 python tests/test_replays.py
 python tests/test_privacy_hygiene.py
+
+# Lint, format, and static type checks
+ruff check articlegen tests tools
+ruff format --check articlegen tests tools
+mypy articlegen
 
 # Cloudflare R2 gallery Worker unit tests + typecheck
 cd cloudflare/gallery-worker && npm ci && npm run typecheck && npm test
 ```
 
-Run the Python suites as scripts, the way CI does. `tests/replays/` holds real run manifests — do not edit them.
+All offline tests run under `pytest` with no API keys and no network access (`tests/conftest.py` isolates `ARTICLEGEN_CACHE_DIR` and scrubs live keys). `tests/test_journal_conformance.py`, `tests/test_replays.py`, and `tests/test_privacy_hygiene.py` also work both under `pytest` and as standalone scripts. `tests/replays/` holds real run manifests — do not edit them.
 
 The hosted public gallery and unlisted visitor share links are served from the edge-cached Cloudflare Worker + R2 bucket in `cloudflare/gallery-worker/` (see `tools/gallery_admin.py` to promote, unpromote, or seed curated briefings).
-
-pytest is not a dependency and CI does not use it, but `python -m pytest tests` works: `check()` in `test_offline.py` also raises when `PYTEST_CURRENT_TEST` is set, and `test_journal_conventions()` wraps the conformance suite as one case. A new check helper or suite has to fail under both runners, or pytest reports green while the script prints `FAIL`.

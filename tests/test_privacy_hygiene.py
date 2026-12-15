@@ -13,7 +13,6 @@ from __future__ import annotations
 import os
 import re
 import subprocess
-import sys
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -53,18 +52,31 @@ FORBIDDEN_PATHS: list[tuple[str, re.Pattern[str]]] = [
 ]
 
 _FALLBACK_SKIP_DIRS = {
-    ".git", "__pycache__", ".pytest_cache", ".venv", "venv",
-    "dist", "build", ".eggs", "adws", "specs", "requests",
-    "app_docs", "archive", "evals", "ideas", "gallery",
+    ".git",
+    "__pycache__",
+    ".pytest_cache",
+    ".venv",
+    "venv",
+    "dist",
+    "build",
+    ".eggs",
+    "adws",
+    "specs",
+    "requests",
+    "app_docs",
+    "archive",
+    "evals",
+    "ideas",
+    "gallery",
 }
 
 
 def check(name: str, cond: bool) -> None:
     """Record a failed check. Raises instead when pytest is the runner.
 
-    Matches the dual-runner convention in `tests/test_offline.py` and
-    `tests/test_replays.py` so both `python tests/test_privacy_hygiene.py`
-    and `python -m pytest tests` fail loudly on any violation.
+    Matches the dual-runner convention in `tests/test_replays.py` so both
+    `python tests/test_privacy_hygiene.py` and `pytest` fail loudly on any
+    violation.
     """
     print(("OK   " if cond else "FAIL ") + name)
     if not cond:
@@ -82,11 +94,7 @@ def _tracked_files() -> list[Path]:
             check=True,
         )
         raw = proc.stdout.decode("utf-8", errors="surrogateescape")
-        paths = [
-            REPO_ROOT / entry
-            for entry in raw.split("\0")
-            if entry
-        ]
+        paths = [REPO_ROOT / entry for entry in raw.split("\0") if entry]
         return sorted(p for p in paths if p.is_file())
     except (OSError, subprocess.CalledProcessError):
         out: list[Path] = []
@@ -123,9 +131,7 @@ def scan_repo() -> tuple[list[str], list[str]]:
                 if is_gitignore and allow_in_gitignore:
                     continue
                 if rx.search(line):
-                    content_violations.append(
-                        f"{rel}:{lineno} matched [{label}]: {line.strip()[:120]}"
-                    )
+                    content_violations.append(f"{rel}:{lineno} matched [{label}]: {line.strip()[:120]}")
 
     return path_violations, content_violations
 
@@ -137,8 +143,10 @@ def test_tracked_files_privacy_hygiene() -> None:
     for v in content_violations:
         print(f"  VIOLATION (content): {v}")
     check("no forbidden files are tracked", not path_violations)
-    check("no forbidden paths, internal docs, employer terms, or tokens in tracked files",
-          not content_violations)
+    check(
+        "no forbidden paths, internal docs, employer terms, or tokens in tracked files",
+        not content_violations,
+    )
 
 
 def test_privacy_hygiene_patterns_match_samples() -> None:
@@ -154,12 +162,15 @@ def test_privacy_hygiene_patterns_match_samples() -> None:
     }
     by_label = {label: rx for label, rx, _ in FORBIDDEN_CONTENT}
     for label, sample in samples.items():
-        check(f"pattern [{label}] catches synthetic leak",
-              bool(by_label[label].search(sample)))
-    check("pattern [local-claudeos-path] catches JSON-escaped path",
-          bool(by_label["local-claudeos-path"].search(r"C:\\claudeOS\\Projects\\foo")))
-    check("pattern [employer-ckn-ref] does not false-positive on 'acknowledgment'",
-          by_label["employer-ckn-ref"].search("acknowledgment") is None)
+        check(f"pattern [{label}] catches synthetic leak", bool(by_label[label].search(sample)))
+    check(
+        "pattern [local-claudeos-path] catches JSON-escaped path",
+        bool(by_label["local-claudeos-path"].search(r"C:\\claudeOS\\Projects\\foo")),
+    )
+    check(
+        "pattern [employer-ckn-ref] does not false-positive on 'acknowledgment'",
+        by_label["employer-ckn-ref"].search("acknowledgment") is None,
+    )
 
 
 def main() -> int:
