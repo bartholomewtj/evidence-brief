@@ -10,8 +10,10 @@ venv/
 .env.*
 !.env.sample
 # generated output (drafts/ is intentionally tracked — local review surface, not Pages)
-# visitor gallery on a local `articlegen web` — hosted copy is a gist, not git
+# visitor gallery on a local `articlegen web` — hosted copy is Cloudflare R2, not git
 /gallery/
+cloudflare/gallery-worker/node_modules/
+cloudflare/gallery-worker/.wrangler/
 /*.html
 !README*.html
 /ideas/

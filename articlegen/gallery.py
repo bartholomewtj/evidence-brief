@@ -1,12 +1,17 @@
-"""Public visitor gallery — persist of generated briefings.
+"""Public gallery & unlisted visitor share links — Cloudflare Worker + R2 store.
 
-A finished briefing is published as soon as generate returns. The hosted
-backend is stateless and has no disk, so the durable copy is a public
-GitHub gist. The token for that needs `gist` scope only — a leak cannot
-rewrite the generator.
+A finished briefing on the hosted site is uploaded as an **unlisted** shareable
+link (`/b/<unguessable-id>`) in Cloudflare R2 via the dedicated gallery Worker.
+Visitor generations never auto-appear in `/index.json`; `/index.json` holds
+only curated showcase briefings managed via the authenticated admin endpoints
+(`tools/gallery_admin.py`).
 
-The index gist id is a public fact. The front end fetches it with no key,
-so listing shared briefings does not wait on Render.
+The front end reads `/index.json` and `/b/<id>` directly from the Cloudflare
+Worker edge cache, so browsing curated briefings and opening shared links never
+waits on Render.
+
+The optional private run log (`ARTICLEGEN_ANALYTICS_GIST`) remains on a secret
+GitHub gist using `ARTICLEGEN_GALLERY_TOKEN` (gist scope only).
 """
 
 from __future__ import annotations
@@ -21,17 +26,16 @@ import uuid
 GALLERY_DIR = "gallery"
 GALLERY_INDEX_NAME = "index.json"
 
-# Public gist that holds the gallery index. The front end hardcodes the same
-# id — `test_gallery_index_id_matches_the_front_end` pins them together.
-GALLERY_INDEX_GIST = "3b864ca05620472d2644c3e9c1fd6a03"
-GALLERY_INDEX_FILE = "articlegen-gallery-index.json"
+# Default public Cloudflare Worker URL for the curated gallery and /b/<id> reads.
+# The front end hardcodes the same origin — `test_visitor_gallery` pins them together.
+DEFAULT_GALLERY_URL = "https://evidence-brief-gallery.firelight-cloudflare.workers.dev"
 
 GALLERY_MAX = 50
 GALLERY_MAX_HTML = 400 * 1024
 GALLERY_MAX_TITLE = 300
 
 # Optional run log. The gist id goes in ARTICLEGEN_ANALYTICS_GIST; the token is
-# the same gist-scoped one the gallery uses. Create the gist as *secret*:
+# ARTICLEGEN_GALLERY_TOKEN (gist scope only). Create the gist as *secret*:
 #   gh gist create --secret runs.jsonl
 # Secret means unlisted, not access-controlled — which is safe here only
 # because a run line carries no topic, key or address.
@@ -43,13 +47,27 @@ _analytics_lock = threading.Lock()   # separate from _lock: a run line must
 
 _lock = threading.Lock()
 
+_DISALLOWED_HTML_RE = re.compile(
+    r"<\s*(?:script|iframe|object|embed)\b|javascript:",
+    re.IGNORECASE,
+)
+
 
 class GalleryError(Exception):
     """Visitor-safe failure. The server log gets the cause separately."""
 
 
+def gallery_url() -> str:
+    """Configured Cloudflare Worker base URL, or '' when unset."""
+    return os.environ.get("ARTICLEGEN_GALLERY_URL", "").strip().rstrip("/")
+
+
+def _write_token() -> str:
+    return os.environ.get("ARTICLEGEN_GALLERY_WRITE_TOKEN", "").strip()
+
+
 def gallery_enabled() -> bool:
-    """True when this host can list a generated briefing on the gallery."""
+    """True when this host can store a generated briefing in the gallery store."""
     return _backend() != "off"
 
 
@@ -94,8 +112,8 @@ def append_run(record: dict) -> None:
 
 
 def _backend() -> str:
-    if os.environ.get("ARTICLEGEN_GALLERY_TOKEN", "").strip():
-        return "gist"
+    if gallery_url() and _write_token():
+        return "r2"
     stateless = os.environ.get("ARTICLEGEN_STATELESS", "").strip().lower() in (
         "1", "true", "yes",
     )
@@ -117,10 +135,9 @@ def validate_html(html: str) -> str | None:
         return "Generate a briefing first."
     if len(html.encode("utf-8")) > GALLERY_MAX_HTML:
         return "This briefing is too large to share to the gallery."
-    lowered = html.lower()
-    if "<script" in lowered or "javascript:" in lowered:
+    if _DISALLOWED_HTML_RE.search(html):
         return "This page cannot be shared to the gallery."
-    if "<h1" not in lowered:
+    if "<h1" not in html.lower():
         return "This page cannot be shared to the gallery."
     return None
 
@@ -131,17 +148,20 @@ def _clean_title(title: str) -> str:
 
 
 def list_items() -> list[dict]:
-    """Newest first. Never raises for a missing store — that is an empty list."""
-    if _backend() == "gist":
+    """Curated items, newest first. Never raises for a missing store."""
+    backend = _backend()
+    if backend == "r2" or (backend == "off" and gallery_url()):
         try:
-            return _gist_read_index()
+            return _worker_read_index()
         except GalleryError:
             return []
+    if backend == "off":
+        return []
     return _local_read_index()
 
 
 def publish(title: str, html: str) -> dict:
-    """Add one briefing to the gallery. Raises GalleryError on refusal."""
+    """Store one briefing (unlisted on R2, local disk in dev). Raises GalleryError on refusal."""
     reason = validate_html(html)
     if reason:
         raise GalleryError(reason)
@@ -152,15 +172,15 @@ def publish(title: str, html: str) -> dict:
             "The public gallery is not configured on this host."
         )
     with _lock:
-        if backend == "gist":
-            return _gist_publish(item_title, html)
+        if backend == "r2":
+            return _worker_publish(item_title, html)
         return _local_publish(item_title, html)
 
 
 def try_publish(title: str, html: str) -> dict | None:
-    """Publish a generated briefing. None if the gallery is off or the write fails.
+    """Store a generated briefing. None if the gallery is off or the write fails.
 
-    Generation already succeeded; listing must not fail the request.
+    Generation already succeeded; share-link storage must not fail the request.
     """
     if not gallery_enabled():
         return None
@@ -237,10 +257,92 @@ def _local_publish(title: str, html: str) -> dict:
     return item
 
 
-# --- GitHub gist ---------------------------------------------------------
+# --- Cloudflare Worker + R2 ----------------------------------------------
+
+def _worker_request(
+    method: str,
+    path: str,
+    body: dict | None = None,
+    *,
+    auth: bool = False,
+) -> dict:
+    """One Cloudflare gallery Worker call. The write token is a header, never a URL or log."""
+    import requests
+
+    base = gallery_url()
+    if not base:
+        raise GalleryError("The public gallery is not configured on this host.")
+    headers = {
+        "Accept": "application/json",
+        "User-Agent": "articlegen-gallery",
+    }
+    if auth:
+        token = _write_token()
+        if not token:
+            raise GalleryError("The public gallery is not configured on this host.")
+        headers["Authorization"] = f"Bearer {token}"
+
+    url = base + path
+    try:
+        resp = requests.request(
+            method, url, headers=headers, json=body, timeout=30,
+        )
+    except requests.RequestException as exc:
+        raise GalleryError(
+            "Could not reach the gallery store. Try again in a moment."
+        ) from exc
+
+    if resp.status_code in (401, 403, 404):
+        raise GalleryError("The public gallery is not configured on this host.")
+    if resp.status_code in (400, 413):
+        msg = "This briefing could not be shared to the gallery."
+        try:
+            payload = resp.json() if resp.content else {}
+            if isinstance(payload, dict) and isinstance(payload.get("error"), str):
+                msg = payload["error"]
+        except ValueError:
+            pass
+        raise GalleryError(msg)
+    if resp.status_code >= 400:
+        raise GalleryError(
+            "Could not update the public gallery. Try again in a moment."
+        )
+    if not resp.content:
+        return {}
+    try:
+        data = resp.json()
+    except ValueError as exc:
+        raise GalleryError(
+            "Could not update the public gallery. Try again in a moment."
+        ) from exc
+    return data if isinstance(data, dict) else {}
+
+
+def _worker_read_index() -> list[dict]:
+    data = _worker_request("GET", "/index.json", auth=False)
+    items = data.get("items")
+    return items if isinstance(items, list) else []
+
+
+def _worker_publish(title: str, html: str) -> dict:
+    data = _worker_request(
+        "POST",
+        "/api/briefings",
+        {"title": title, "html": html},
+        auth=True,
+    )
+    item = data.get("item") if isinstance(data, dict) else None
+    if not isinstance(item, dict) or not item.get("id"):
+        raise GalleryError(
+            "Could not update the public gallery. Try again in a moment."
+        )
+    return item
+
+
+# --- GitHub gist (secret run-log analytics only) -------------------------
 
 def _github(method: str, path: str, body: dict | None = None) -> dict:
-    """One GitHub API call. The token is a header, never a log line."""
+    """One GitHub API call for the optional private run-log gist."""
     import requests
 
     token = _token()
@@ -261,9 +363,7 @@ def _github(method: str, path: str, body: dict | None = None) -> dict:
         raise GalleryError(
             "Could not reach the gallery store. Try again in a moment."
         ) from exc
-    if resp.status_code in (401, 403):
-        raise GalleryError("The public gallery is not configured on this host.")
-    if resp.status_code == 404:
+    if resp.status_code in (401, 403, 404):
         raise GalleryError("The public gallery is not configured on this host.")
     if resp.status_code >= 400:
         raise GalleryError(
@@ -295,58 +395,3 @@ def _gist_file_text(gist: dict, filename: str) -> str:
         return resp.text
     except requests.RequestException:
         return ""
-
-
-def _gist_read_index() -> list[dict]:
-    gist = _github("GET", f"/gists/{GALLERY_INDEX_GIST}")
-    text = _gist_file_text(gist, GALLERY_INDEX_FILE)
-    if not text.strip():
-        return []
-    try:
-        data = json.loads(text)
-    except json.JSONDecodeError:
-        return []
-    items = data.get("items") if isinstance(data, dict) else data
-    return items if isinstance(items, list) else []
-
-
-def _gist_write_index(items: list[dict]) -> None:
-    _github("PATCH", f"/gists/{GALLERY_INDEX_GIST}", {
-        "files": {
-            GALLERY_INDEX_FILE: {
-                "content": json.dumps({"items": items}, indent=2) + "\n",
-            }
-        }
-    })
-
-
-def _gist_raw_url(gist_id: str, filename: str = "article.html") -> str:
-    return (
-        f"https://gist.githubusercontent.com/bartholomewtj/"
-        f"{gist_id}/raw/{filename}"
-    )
-
-
-def _gist_publish(title: str, html: str) -> dict:
-    created = _github("POST", "/gists", {
-        "description": f"articlegen-gallery: {title[:80]}",
-        "public": True,
-        "files": {"article.html": {"content": html}},
-    })
-    gist_id = created.get("id") or ""
-    if not gist_id:
-        raise GalleryError(
-            "Could not update the public gallery. Try again in a moment."
-        )
-    item = _item(gist_id, title, _gist_raw_url(gist_id))
-    items = [item] + _gist_read_index()
-    kept, dropped = _cap(items)
-    for old in dropped:
-        old_id = old.get("id") or ""
-        if old_id and old_id != GALLERY_INDEX_GIST:
-            try:
-                _github("DELETE", f"/gists/{old_id}")
-            except GalleryError:
-                pass
-    _gist_write_index(kept)
-    return item

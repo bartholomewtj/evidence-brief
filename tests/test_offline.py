@@ -6969,14 +6969,13 @@ def test_dates_are_australian() -> None:
 
 
 def test_visitor_gallery() -> None:
-    """Shared briefings are auto-published, capped, and not the personal library.
+    """Curated showcase reads & unlisted visitor share links via Cloudflare Worker + R2.
 
-    Generating publishes. The hosted backend has no disk, so the durable
-    copy is a public gist — listed from the front end without waiting on
-    Render. A gist-scoped token cannot rewrite the generator.
+    Generating stores an unlisted copy in R2 via the dedicated gallery Worker
+    and never auto-adds it to `/index.json`. The front end fetches `/index.json`
+    and `/b/<id>` directly from the Worker edge cache without waiting on Render.
     """
     import inspect
-    import json as json_mod
     import tempfile
     from unittest.mock import patch
 
@@ -6987,6 +6986,10 @@ def test_visitor_gallery() -> None:
     check("empty html is refused", gallery.validate_html("") is not None)
     check("a script tag is refused",
           gallery.validate_html("<h1>Hi</h1><script>x</script>") is not None)
+    check("an iframe tag is refused",
+          gallery.validate_html("<h1>Hi</h1><iframe src='https://x'></iframe>") is not None)
+    check("javascript url is refused",
+          gallery.validate_html("<h1>Hi</h1><a href='javascript:alert(1)'>x</a>") is not None)
     check("html without a heading is refused",
           gallery.validate_html("<p>no heading</p>") is not None)
     check("a normal briefing html is accepted",
@@ -6994,21 +6997,35 @@ def test_visitor_gallery() -> None:
     too_big = "<h1>x</h1>" + ("a" * (gallery.GALLERY_MAX_HTML + 10))
     check("oversize html is refused", gallery.validate_html(too_big) is not None)
 
-    saved = {k: os.environ.get(k) for k in (
-        "ARTICLEGEN_GALLERY_TOKEN", "ARTICLEGEN_STATELESS")}
+    env_keys = (
+        "ARTICLEGEN_GALLERY_URL",
+        "ARTICLEGEN_GALLERY_WRITE_TOKEN",
+        "ARTICLEGEN_STATELESS",
+    )
+    saved = {k: os.environ.get(k) for k in env_keys}
     original_dir = gallery.GALLERY_DIR
     original_max = gallery.GALLERY_MAX
     try:
-        os.environ.pop("ARTICLEGEN_GALLERY_TOKEN", None)
-        os.environ.pop("ARTICLEGEN_STATELESS", None)
+        for k in env_keys:
+            os.environ.pop(k, None)
         check("a local server can accept shares", gallery.gallery_enabled())
-        os.environ["ARTICLEGEN_STATELESS"] = "1"
-        check("stateless without a token cannot", not gallery.gallery_enabled())
-        os.environ["ARTICLEGEN_GALLERY_TOKEN"] = "ghp_test"
-        check("a gist token enables the hosted gallery", gallery.gallery_enabled())
+        check("local backend is selected by default", gallery._backend() == "local")
 
-        os.environ.pop("ARTICLEGEN_GALLERY_TOKEN", None)
-        os.environ.pop("ARTICLEGEN_STATELESS", None)
+        os.environ["ARTICLEGEN_STATELESS"] = "1"
+        check("stateless without gallery url/token cannot publish",
+              not gallery.gallery_enabled())
+        check("stateless without gallery url/token is off", gallery._backend() == "off")
+
+        os.environ["ARTICLEGEN_GALLERY_URL"] = "https://gallery.example.workers.dev"
+        check("stateless with url only (no write token) stays off for writes",
+              not gallery.gallery_enabled())
+
+        os.environ["ARTICLEGEN_GALLERY_WRITE_TOKEN"] = "ebg_w_test"
+        check("url + write token enables the R2 Worker gallery",
+              gallery.gallery_enabled() and gallery._backend() == "r2")
+
+        for k in env_keys:
+            os.environ.pop(k, None)
         tmp = tempfile.mkdtemp()
         gallery.GALLERY_DIR = tmp
         gallery.GALLERY_MAX = 2
@@ -7026,10 +7043,12 @@ def test_visitor_gallery() -> None:
               second["html_url"].startswith("/gallery/"))
 
         os.environ["ARTICLEGEN_STATELESS"] = "1"
-        os.environ.pop("ARTICLEGEN_GALLERY_TOKEN", None)
+        os.environ.pop("ARTICLEGEN_GALLERY_URL", None)
+        os.environ.pop("ARTICLEGEN_GALLERY_WRITE_TOKEN", None)
         check("try_publish is a no-op when the gallery is off",
               gallery.try_publish("T", "<h1>T</h1><p>a</p>") is None)
-        os.environ["ARTICLEGEN_GALLERY_TOKEN"] = "ghp_test"
+        os.environ["ARTICLEGEN_GALLERY_URL"] = "https://gallery.example.workers.dev"
+        os.environ["ARTICLEGEN_GALLERY_WRITE_TOKEN"] = "ebg_w_test"
         with patch.object(gallery, "publish", return_value={"id": "x"}):
             check("try_publish returns the item when the gallery is on",
                   gallery.try_publish("T", "<h1>T</h1><p>a</p>")["id"] == "x")
@@ -7048,7 +7067,7 @@ def test_visitor_gallery() -> None:
             else:
                 os.environ[k] = v
 
-    # Gist publish: create article gist, rewrite index, drop overflow.
+    # Cloudflare R2 Worker publish & curated index read
     class _Resp:
         def __init__(self, payload, status=200):
             self.status_code = status
@@ -7061,63 +7080,77 @@ def test_visitor_gallery() -> None:
     calls = []
 
     def fake_request(method, url, headers=None, json=None, timeout=None):
-        calls.append({"method": method, "url": url, "json": json,
-                      "auth": bool((headers or {}).get("Authorization"))})
-        if method == "POST" and url.endswith("/gists"):
-            return _Resp({"id": "newgist1"})
-        if method == "GET" and gallery.GALLERY_INDEX_GIST in url:
+        calls.append({
+            "method": method,
+            "url": url,
+            "json": json,
+            "auth": (headers or {}).get("Authorization"),
+        })
+        if method == "POST" and url == "https://gallery.example.workers.dev/api/briefings":
             return _Resp({
-                "files": {
-                    gallery.GALLERY_INDEX_FILE: {
-                        "content": json_mod.dumps({"items": [
-                            {"id": "old1", "title": "Old", "html_url": "u1"},
-                            {"id": "old2", "title": "Older", "html_url": "u2"},
-                        ]})
-                    }
-                }
+                "ok": True,
+                "item": {
+                    "id": "abcdef0123456789abcdef0123456789",
+                    "title": "R2 title",
+                    "date": "2026-12-15T00:00:00Z",
+                    "html_url": "https://gallery.example.workers.dev/b/abcdef0123456789abcdef0123456789",
+                    "unlisted": True,
+                },
+            }, status=201)
+        if method == "GET" and url == "https://gallery.example.workers.dev/index.json":
+            return _Resp({
+                "version": 1,
+                "items": [
+                    {"id": "curated1", "title": "Curated", "html_url": "https://gallery.example.workers.dev/b/curated1"},
+                ],
             })
-        if method == "PATCH":
-            return _Resp({})
-        if method == "DELETE":
-            return _Resp({}, status=204)
         return _Resp({}, status=500)
 
-    saved_token = os.environ.get("ARTICLEGEN_GALLERY_TOKEN")
+    saved_r2 = {k: os.environ.get(k) for k in ("ARTICLEGEN_GALLERY_URL", "ARTICLEGEN_GALLERY_WRITE_TOKEN")}
     try:
-        os.environ["ARTICLEGEN_GALLERY_TOKEN"] = "ghp_test"
-        gallery.GALLERY_MAX = 2
+        os.environ["ARTICLEGEN_GALLERY_URL"] = "https://gallery.example.workers.dev/"
+        os.environ["ARTICLEGEN_GALLERY_WRITE_TOKEN"] = "ebg_w_secret"
         with patch.object(requests, "request", fake_request):
-            item = gallery.publish("Gist title", "<h1>Gist</h1><p>ok</p>")
-        check("gist publish returns the new id", item["id"] == "newgist1")
-        check("gist html_url is a raw gist url",
-              item["html_url"].startswith(
-                  "https://gist.githubusercontent.com/bartholomewtj/newgist1/"))
-        methods = [c["method"] for c in calls]
-        check("gist publish creates then updates the index",
-              methods[0] == "POST" and "GET" in methods and "PATCH" in methods)
-        check("overflow gists are deleted", "DELETE" in methods)
-        check("the gist token is sent as a header, not a query",
-              all(c["auth"] for c in calls) and all(
-                  "ghp_test" not in (c["url"] or "") for c in calls))
-        patch_body = next(c["json"] for c in calls if c["method"] == "PATCH")
-        index = json_mod.loads(
-            patch_body["files"][gallery.GALLERY_INDEX_FILE]["content"])
-        check("the new briefing is first in the index",
-              index["items"][0]["id"] == "newgist1")
-        check("the gist index is capped too", len(index["items"]) <= 2)
+            item = gallery.publish("R2 title", "<h1>R2</h1><p>ok</p>")
+            curated = gallery.list_items()
+        check("worker publish returns the unlisted id",
+              item["id"] == "abcdef0123456789abcdef0123456789")
+        check("worker html_url points to /b/<id>",
+              item["html_url"].endswith("/b/abcdef0123456789abcdef0123456789"))
+        check("worker publish marks item unlisted", item.get("unlisted") is True)
+        check("worker publish sends single POST to /api/briefings without touching index",
+              len([c for c in calls if c["method"] == "POST"]) == 1
+              and calls[0]["url"].endswith("/api/briefings"))
+        check("write token is sent as Bearer header, never in URL",
+              calls[0]["auth"] == "Bearer ebg_w_secret"
+              and all("ebg_w_secret" not in (c["url"] or "") for c in calls))
+        check("worker list_items reads /index.json without auth header",
+              len(curated) == 1 and curated[0]["id"] == "curated1"
+              and calls[1]["method"] == "GET" and calls[1]["auth"] is None)
     finally:
-        gallery.GALLERY_MAX = original_max
-        if saved_token is None:
-            os.environ.pop("ARTICLEGEN_GALLERY_TOKEN", None)
-        else:
-            os.environ["ARTICLEGEN_GALLERY_TOKEN"] = saved_token
+        for k, v in saved_r2.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
 
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     page = open(os.path.join(root, "index.html"), encoding="utf-8").read()
-    check("front end gist id matches the server",
-          f"GALLERY_INDEX_GIST = '{gallery.GALLERY_INDEX_GIST}'" in page)
-    check("front end gist file matches the server",
-          f"GALLERY_INDEX_FILE = '{gallery.GALLERY_INDEX_FILE}'" in page)
+    check("front end gallery base matches the server",
+          f"GALLERY_BASE = '{gallery.DEFAULT_GALLERY_URL}'" in page)
+    check("front end fetches curated /index.json from Worker",
+          "GALLERY_BASE + '/index.json'" in page)
+    check("front end loads /b/<id> from Worker",
+          "GALLERY_BASE + '/b/'" in page)
+    check("front end has no personal GitHub gist gallery reads",
+          "api.github.com/gists" not in page
+          and "gist.githubusercontent.com" not in page)
+
+    render_yaml = open(os.path.join(root, "render.yaml"), encoding="utf-8").read()
+    check("render.yaml declares ARTICLEGEN_GALLERY_URL",
+          "ARTICLEGEN_GALLERY_URL" in render_yaml)
+    check("render.yaml declares ARTICLEGEN_GALLERY_WRITE_TOKEN",
+          "ARTICLEGEN_GALLERY_WRITE_TOKEN" in render_yaml)
 
     draft_src = _draft_handler_src()
     check("generating publishes to the gallery",
@@ -7526,7 +7559,7 @@ def test_run_log_gist_is_optional_and_gist_scoped() -> None:
 
         # 5. File name and isolation
         check("append_run targets ANALYTICS_FILE", gallery.ANALYTICS_FILE == "articlegen-runs.jsonl")
-        check("append_run does not target GALLERY_INDEX_FILE", gallery.ANALYTICS_FILE != gallery.GALLERY_INDEX_FILE)
+        check("append_run does not target GALLERY_INDEX_NAME", gallery.ANALYTICS_FILE != gallery.GALLERY_INDEX_NAME)
     finally:
         for k, v in saved_env.items():
             if v is None:

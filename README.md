@@ -134,8 +134,13 @@ articlegen web                      # the site, served locally; drafts land in d
 python tests/test_offline.py
 python tests/test_journal_conformance.py
 python tests/test_replays.py
+
+# Cloudflare R2 gallery Worker unit tests + typecheck
+cd cloudflare/gallery-worker && npm ci && npm run typecheck && npm test
 ```
 
-Run them as scripts, the way CI does. `tests/replays/` holds real run manifests — do not edit them.
+Run the Python suites as scripts, the way CI does. `tests/replays/` holds real run manifests — do not edit them.
+
+The hosted public gallery and unlisted visitor share links are served from the edge-cached Cloudflare Worker + R2 bucket in `cloudflare/gallery-worker/` (see `tools/gallery_admin.py` to promote, unpromote, or seed curated briefings).
 
 pytest is not a dependency and CI does not use it, but `python -m pytest tests` works: `check()` in `test_offline.py` also raises when `PYTEST_CURRENT_TEST` is set, and `test_journal_conventions()` wraps the conformance suite as one case. A new check helper or suite has to fail under both runners, or pytest reports green while the script prints `FAIL`.

@@ -13,11 +13,11 @@ Runs in two modes, because a laptop and a shared host want opposite things:
 review queue, matching what the CLI does. This is the default.
 
 **Shared** (`ARTICLEGEN_STATELESS=1`, what the public deployment sets) — renders
-the article, lists it on the public gallery, and returns it in the response.
-Nothing is written to `drafts/` on the host. A common `drafts/` directory would
-make every visitor's article readable at a guessable URL. The gallery copy is a
-public GitHub gist; generating puts it there. The browser also keeps its own
-copies in localStorage.
+the article, stores an unlisted shareable copy in the Cloudflare R2 gallery
+Worker, and returns it in the response. Nothing is written to `drafts/` on the
+host. A common `drafts/` directory would make every visitor's article readable
+at a guessable URL. Visitor briefings do not auto-appear on the curated public
+homepage; the browser also keeps its own copies in localStorage.
 
 The web app does not take a visitor key. A shared host holds
 `ARTICLEGEN_PUBLIC_OPENROUTER_KEY` (or `OPENROUTER_API_KEY`), plans with
@@ -549,7 +549,7 @@ class ArticleGenHandler(SimpleHTTPRequestHandler):
         })
 
     def _handle_publish_gallery(self, payload: dict) -> None:
-        """Publish one briefing. Generate already lists it; this is the retry path."""
+        """Store one briefing as an unlisted share link (generate already does this)."""
         self._note_run(backend=gallery._backend())
         html = payload.get("html")
         if not isinstance(html, str):

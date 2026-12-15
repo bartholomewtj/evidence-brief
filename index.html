@@ -601,13 +601,13 @@
       </aside>
     </div>
 
-    <!-- Visitor-generated briefings. Not drafts/ (those stay in the project
+    <!-- Curated showcase briefings. Not drafts/ (those stay in the project
          folder as the CLI review surface, not on this site) and not the
-         personal library (that stays in this browser). Loaded from the
-         public gist so a cold Render does not hide the list. -->
+         personal library (that stays in this browser). Loaded directly from
+         the Cloudflare Worker edge cache so a cold Render does not hide it. -->
     <section class="featured" id="publicBand">
       <div class="band-head">
-        <h2 class="featured-label">Recent briefings</h2>
+        <h2 class="featured-label">Selected briefings</h2>
         <button type="button" class="demo-band-go" id="publicSeeAll" onclick="showView('publicListView'); loadPublicList();">Browse all &rarr;</button>
       </div>
       <div id="publicPreview"></div>
@@ -662,10 +662,10 @@
     <div class="section-header reader-bar">
       <span class="reader-meta" id="articleMeta">Ready</span>
 
-      <!-- Keep / shareable link / download. Generated briefings are listed on
-           the public gallery by the server as soon as they finish; there is
-           no extra tap. Keep is what tells this browser to hold the article
-           past the rolling library limit. -->
+      <!-- Keep / shareable link / download. Generated briefings receive an
+           unlisted shareable link stored in Cloudflare R2 (they do not
+           auto-appear on the curated homepage). Keep is what tells this
+           browser to hold the article past the rolling library limit. -->
       <div class="reader-actions">
         <button class="action-btn" id="starCurrentBtn" onclick="starCurrentArticle()" title="Keep this briefing in your library">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg>
@@ -730,14 +730,15 @@
     </div>
   </div>
 
-  <!-- VIEW 6: Briefings other visitors generated. -->
+  <!-- VIEW 6: Curated showcase briefings. -->
   <div id="publicListView" class="view">
     <div class="section-header">
-      <h2 class="section-title">Shared briefings</h2>
+      <h2 class="section-title">Selected briefings</h2>
       <button class="pill" onclick="goHome()">← Home</button>
     </div>
     <p class="section-lede">
-      Every briefing generated on this site, newest first. You cannot delete someone else's.
+      Curated clinical and evidence briefings. Briefings you generate receive an
+      unlisted shareable link and do not auto-appear here.
     </p>
     <div id="publicList"></div>
   </div>
@@ -804,12 +805,13 @@
     });
   }
 
-  // Public visitor gallery. Same gist id as articlegen.gallery.GALLERY_INDEX_GIST.
-  const GALLERY_INDEX_GIST = '3b864ca05620472d2644c3e9c1fd6a03';
-  const GALLERY_INDEX_FILE = 'articlegen-gallery-index.json';
+  // Curated public gallery & unlisted briefing reads. Same origin as
+  // articlegen.gallery.DEFAULT_GALLERY_URL.
+  const GALLERY_BASE = 'https://evidence-brief-gallery.firelight-cloudflare.workers.dev';
 
-  // Hosted Pages can list without waiting for Render. Local `articlegen web`
-  // has no gist token, so it asks the same-origin API instead.
+  // Hosted Pages reads /index.json and /b/<id> directly from the Cloudflare
+  // Worker edge cache without waiting for Render. Local `articlegen web` asks
+  // the same-origin API instead.
 
   // ---- cold-start handling (#95) ----------------------------------------
   //
@@ -1391,9 +1393,13 @@
         console.warn("Error loading shared article:", e);
       }
     } else if (hash.startsWith('#g=')) {
-      const gistId = hash.replace('#g=', '').split('&')[0];
-      if (gistId) openPublicItem({ id: gistId, title: 'Shared briefing',
-        html_url: 'https://gist.githubusercontent.com/bartholomewtj/' + gistId + '/raw/article.html' });
+      const briefingId = hash.replace('#g=', '').split('&')[0];
+      if (briefingId && /^[a-zA-Z0-9_-]{8,64}$/.test(briefingId)) {
+        const htmlUrl = API_BASE
+          ? GALLERY_BASE + '/b/' + encodeURIComponent(briefingId)
+          : '/gallery/' + encodeURIComponent(briefingId) + '.html';
+        openPublicItem({ id: briefingId, title: 'Shared briefing', html_url: htmlUrl });
+      }
     } else if (hash.startsWith('#read=')) {
       const html = decodeArticleFromHash(hash);
       if (html) {
@@ -1586,8 +1592,11 @@
         // Stateless server: the article comes back inside the response.
         iframe.removeAttribute('src');
         iframe.srcdoc = data.html;
-        saveToLibrary(data.title || title, data.html);
-        cachedShareUrl = '';
+        const galleryShareUrl = (data.gallery && data.gallery.id)
+          ? (window.location.origin + window.location.pathname + '#g=' + data.gallery.id)
+          : '';
+        saveToLibrary(data.title || title, data.html, galleryShareUrl);
+        cachedShareUrl = galleryShareUrl;
         const hash = encodeArticleToHash(data.html);
         if (hash) {
           setArticleHash(hash);
@@ -1608,6 +1617,7 @@
       if (data.gallery && data.gallery.id) {
         setArticleHash('g=' + data.gallery.id);
         currentArticleUrl = window.location.pathname + '#g=' + data.gallery.id;
+        cachedShareUrl = window.location.origin + window.location.pathname + '#g=' + data.gallery.id;
       }
       loadPublicPreview();
 
@@ -1719,9 +1729,10 @@
 
   // ---------------------------------------------------------------- public gallery
   //
-  // Briefings generated on this site. Not the personal library (this browser)
-  // and not drafts/ (curated CLI pieces). Hosted listing reads the public gist
-  // directly so a sleeping Render does not hide it.
+  // Curated showcase briefings. Not the personal library (this browser) and
+  // not drafts/ (local CLI review surface). Hosted listing reads /index.json
+  // directly from the Cloudflare Worker edge cache so a sleeping Render never
+  // hides it.
 
   async function fetchPublicItems() {
     if (!API_BASE) {
@@ -1730,17 +1741,9 @@
       const data = await resp.json();
       return Array.isArray(data.items) ? data.items : [];
     }
-    const resp = await fetch('https://api.github.com/gists/' + GALLERY_INDEX_GIST);
+    const resp = await fetch(GALLERY_BASE + '/index.json');
     if (!resp.ok) return [];
-    const gist = await resp.json();
-    const file = (gist.files || {})[GALLERY_INDEX_FILE] || {};
-    let text = file.content || '';
-    if (!text && file.raw_url) {
-      const raw = await fetch(file.raw_url);
-      text = raw.ok ? await raw.text() : '';
-    }
-    if (!text) return [];
-    const data = JSON.parse(text);
+    const data = await resp.json();
     const items = data && data.items;
     return Array.isArray(items) ? items : [];
   }
@@ -1772,7 +1775,7 @@
       const items = await fetchPublicItems();
       box.innerHTML = '';
       if (!items.length) {
-        box.innerHTML = '<p class="public-band-note">None yet. Generated briefings appear here when they finish.</p>';
+        box.innerHTML = '<p class="public-band-note">No curated briefings available yet.</p>';
         return;
       }
       items.slice(0, 5).forEach(function (item) { box.appendChild(publicCard(item)); });
@@ -1807,12 +1810,23 @@
     updateStarButton();
     showView('readerView');
     try {
-      const resp = await fetch(item.html_url);
+      const htmlUrl = item.html_url || (API_BASE
+        ? GALLERY_BASE + '/b/' + encodeURIComponent(item.id)
+        : '/gallery/' + encodeURIComponent(item.id) + '.html');
+      const resp = await fetch(htmlUrl);
       if (!resp.ok) throw new Error('missing');
       const html = await resp.text();
       iframe.removeAttribute('src');
       iframe.srcdoc = html;
+      if (!item.title || item.title === 'Shared briefing') {
+        const match = html.match(/<h1[^>]*>([\s\S]*?)<\/h1>/i);
+        if (match) {
+          currentTitle = match[1].replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim() || currentTitle;
+          document.getElementById('articleMeta').innerText = currentTitle;
+        }
+      }
       currentArticleUrl = window.location.pathname + '#g=' + item.id;
+      cachedShareUrl = window.location.origin + window.location.pathname + '#g=' + item.id;
       setArticleHash('g=' + item.id);
     } catch (e) {
       showToast('Could not open that briefing.');
@@ -1967,12 +1981,12 @@
   }
 
   /** Every generated article lands here. No button, no second copy. */
-  function saveToLibrary(title, htmlContent) {
+  function saveToLibrary(title, htmlContent, shareUrl) {
     if (!htmlContent) return null;
     const list = readLibrary();
     const existing = list.findIndex(it => it.title === title);
     const starred = existing >= 0 ? !!list[existing].starred : false;
-    const publicUrl = existing >= 0 ? (list[existing].publicUrl || '') : '';
+    const publicUrl = shareUrl || (existing >= 0 ? (list[existing].publicUrl || '') : '');
     if (existing >= 0) list.splice(existing, 1);
 
     const entry = {

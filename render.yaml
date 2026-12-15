@@ -91,14 +91,21 @@ services:
       - key: TYPESAFE_API_KEY
         sync: false
 
-      # Public gallery (gist scope only — not repo contents).
-      # Set in the Render dashboard. Absent: generated briefings are not listed.
-      - key: ARTICLEGEN_GALLERY_TOKEN
+      # Cloudflare Worker + R2 gallery store (cloudflare/gallery-worker/).
+      # Visitor generations receive an unlisted shareable link (/b/<id>) and
+      # never auto-appear in the curated homepage /index.json. Set the write
+      # token in the Render dashboard as a secret — never commit it.
+      # Absent: visitor share links are skipped cleanly.
+      - key: ARTICLEGEN_GALLERY_URL
+        value: https://evidence-brief-gallery.firelight-cloudflare.workers.dev
+      - key: ARTICLEGEN_GALLERY_WRITE_TOKEN
         sync: false
 
-      # Optional run log. Set to the id of a *secret* gist you created with
-      # `gh gist create --secret runs.jsonl`; run lines are appended there so
-      # they survive a restart. Uses ARTICLEGEN_GALLERY_TOKEN (gist scope).
+      # Optional run log. Set ARTICLEGEN_ANALYTICS_GIST to the id of a *secret*
+      # gist created with `gh gist create --secret runs.jsonl` and set
+      # ARTICLEGEN_GALLERY_TOKEN (gist scope only) in the Render dashboard.
       # Unset: run lines still go to stderr, and only there.
+      - key: ARTICLEGEN_GALLERY_TOKEN
+        sync: false
       - key: ARTICLEGEN_ANALYTICS_GIST
         sync: false
