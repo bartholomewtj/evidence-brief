@@ -134,6 +134,7 @@ articlegen web                      # the site, served locally; drafts land in d
 python tests/test_offline.py
 python tests/test_journal_conformance.py
 python tests/test_replays.py
+python tests/test_privacy_hygiene.py
 
 # Cloudflare R2 gallery Worker unit tests + typecheck
 cd cloudflare/gallery-worker && npm ci && npm run typecheck && npm test

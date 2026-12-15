@@ -1,7 +1,7 @@
 {
   "started": "2026-09-17T01:39:09.894004+00:00",
   "topic": "night shift health risk",
-  "manifest": "C:\\claudeOS\\Projects\\articlegenerator\\tests\\replays\\2026-09-05-night-shift-health-risk.json",
+  "manifest": "tests/replays/2026-09-05-night-shift-health-risk.json",
   "n_papers": 20,
   "n_claims": 12,
   "runs_requested": 10,

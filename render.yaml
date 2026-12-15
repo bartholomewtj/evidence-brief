@@ -65,7 +65,7 @@ services:
       # Same names as local paperfetch / articlegen CLI. Set in the Render
       # dashboard as secrets — never commit them. Absent: Semantic Scholar
       # search is keyless (often 429s); NCBI / CORE steps in papers are
-      # skipped or rate-limited. Do not set LIBKEY_API_KEY here (CKN-only).
+      # skipped or rate-limited. Do not set LIBKEY_API_KEY here (institutional library only).
       - key: SEMANTIC_SCHOLAR_API_KEY
         sync: false
       - key: NCBI_API_KEY

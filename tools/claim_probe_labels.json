@@ -1,5 +1,5 @@
 {
-  "manifest": "C:\\claudeOS\\Projects\\articlegenerator\\tests\\replays\\2026-09-05-night-shift-health-risk.json",
+  "manifest": "tests/replays/2026-09-05-night-shift-health-risk.json",
   "manifest_stem": "2026-09-05-night-shift-health-risk",
   "read_by": "builder agent, by hand against the excerpts",
   "read_on": "2026-09-05",

@@ -493,9 +493,9 @@ class Paper:
     # Which fetcher produced `full_text` ("papers" or "europe_pmc"). Set by
     # fetch_full_text; not populated by search or dedupe.
     full_text_via: str = ""
-    # True when `papers` reported a not-OA status (`queued_ckn`, or `no_oa`
-    # from the public `paperfetch-oa` package, #173). The pipeline tallies
-    # that as no-open-access, not as "OA but returned no text" (#191).
+    # True when `papers` reported a not-OA status (`no_oa` from `paperfetch-oa`,
+    # #173, or a queued-library status from a local `papers` CLI). The pipeline
+    # tallies that as no-open-access, not as "OA but returned no text" (#191).
     full_text_not_oa: bool = False
     # Resolvers `papers` listed as tried when the status was not-OA. Passed
     # through to `papers queue --tried` so the pickup row is not blank.

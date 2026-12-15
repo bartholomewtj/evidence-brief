@@ -114,19 +114,19 @@ def cmd_draft(args) -> int:
     return _write_draft_files(
         draft, DRAFTS_DIR, stem,
         open_html=args.open,
-        queue_ckn=getattr(args, "queue_ckn", False),
+        queue_library=getattr(args, "queue_library", False),
     )
 
 
-def _maybe_queue_ckn(draft: Draft, queue_ckn: bool) -> None:
-    if not queue_ckn:
+def _maybe_queue_library(draft: Draft, queue_library: bool) -> None:
+    if not queue_library:
         return
     paywalled = draft.paywalled_cited()
     if not paywalled:
-        _log("  --queue-ckn: no paywalled cited sources")
+        _log("  --queue-library: no paywalled cited sources")
         return
     n = paperfetch.queue_paywalled(paywalled, log=_log)
-    _log(f"  queued {n} DOI(s) for CKN")
+    _log(f"  queued {n} DOI(s) to the paywalled library pickup list")
 
 
 def _write_draft_files(
@@ -135,7 +135,7 @@ def _write_draft_files(
     stem: str,
     *,
     open_html: bool,
-    queue_ckn: bool,
+    queue_library: bool,
     refresh_index: bool = True,
 ) -> int:
     html_path = os.path.join(out_dir, f"{stem}.html")
@@ -157,7 +157,7 @@ def _write_draft_files(
         index_path = build_index(DRAFTS_DIR)
         _log(f"  Queue:    {index_path}")
     print(f"EVIDENCE_SUMMARY: {draft.summary()}")
-    _maybe_queue_ckn(draft, queue_ckn)
+    _maybe_queue_library(draft, queue_library)
     if open_html:
         _open_in_browser(html_path)
     return 0
@@ -223,7 +223,7 @@ def cmd_rerun(args) -> int:
     return _write_draft_files(
         draft, out_dir, stem,
         open_html=args.open,
-        queue_ckn=getattr(args, "queue_ckn", False),
+        queue_library=getattr(args, "queue_library", False),
     )
 
 
@@ -279,7 +279,7 @@ def cmd_refresh(args) -> int:
     return _write_draft_files(
         report.draft, out_dir, stem,
         open_html=args.open,
-        queue_ckn=getattr(args, "queue_ckn", False),
+        queue_library=getattr(args, "queue_library", False),
     )
 
 
@@ -375,8 +375,8 @@ def build_parser() -> argparse.ArgumentParser:
              "TYPESAFE_API_KEY and typesafe-sdk. Default: ARTICLEGEN_JEV, else off.",
     )
     p_draft.add_argument(
-        "--queue-ckn", action="store_true",
-        help="Add paywalled cited DOIs to the CKN pickup list (papers queue). Off by default.",
+        "--queue-library", action="store_true",
+        help="Add paywalled cited DOIs to the paywalled library pickup list (papers queue). Off by default.",
     )
     p_draft.set_defaults(func=cmd_draft)
 
@@ -399,8 +399,8 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p_rerun.add_argument("--open", action="store_true", help="Open the new draft in your browser")
     p_rerun.add_argument(
-        "--queue-ckn", action="store_true",
-        help="Add remaining paywalled cited DOIs to the CKN pickup list",
+        "--queue-library", action="store_true",
+        help="Add remaining paywalled cited DOIs to the paywalled library pickup list",
     )
     p_rerun.set_defaults(func=cmd_rerun)
 
@@ -415,8 +415,8 @@ def build_parser() -> argparse.ArgumentParser:
                            help="With --rewrite, write the journal-style Review instead of the briefing")
     p_refresh.add_argument("--open", action="store_true",
                            help="With --rewrite, open the new draft in your browser")
-    p_refresh.add_argument("--queue-ckn", action="store_true",
-                           help="With --rewrite, add paywalled cited DOIs to the CKN pickup list")
+    p_refresh.add_argument("--queue-library", action="store_true",
+                           help="With --rewrite, add paywalled cited DOIs to the paywalled library pickup list")
     p_refresh.set_defaults(func=cmd_refresh)
 
     p_queue = sub.add_parser("queue", help="(Re)build and optionally open the drafts review index")
