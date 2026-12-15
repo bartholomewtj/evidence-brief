@@ -24,6 +24,7 @@ them back to the model once for a targeted revision.
 from __future__ import annotations
 
 import collections
+import dataclasses
 import re
 import statistics
 
@@ -506,76 +507,118 @@ def _required_sections(direct_sources: int | None) -> int:
     return max(MIN_SECTIONS_FLOOR, min(MIN_SECTIONS, direct_sources))
 
 
-def check_style(article: dict, direct_sources: int | None = None) -> dict:
-    """Return {'issues': [...], 'stats': {...}}.
+def _issue(rule: str, severity: str, where: str, detail: str, excerpt: str = "") -> dict:
+    """One style issue, in the shape the report and the manifest carry."""
+    return {"rule": rule, "severity": severity, "where": where, "detail": detail, "excerpt": excerpt}
 
-    Each issue is {'rule', 'severity', 'where', 'detail', 'excerpt'}. Severity is
-    'error' for things no journal would print, 'warning' for matters of degree.
-    """
-    issues: list[dict] = []
-    all_sentences: list[str] = []
-    total_words = 0
-    total_hedges = 0
-    total_softeners = 0
-    passive_sentences = 0
 
-    def add(rule, severity, where, detail, excerpt=""):
-        issues.append(
-            {"rule": rule, "severity": severity, "where": where, "detail": detail, "excerpt": excerpt}
-        )
+@dataclasses.dataclass
+class _ProseTally:
+    """Running counts over every prose block, for the stats and whole-article rules."""
 
-    for where, raw in prose_blocks(article):
-        text = _strip_citations(raw)
+    sentences: list[str] = dataclasses.field(default_factory=list)
+    words: int = 0
+    hedges: int = 0
+    softeners: int = 0
+    passive_sentences: int = 0
+
+    def add_block(self, text: str, sentences: list[str]) -> None:
+        """Count one block's sentences, words, passive sentences, hedges and softeners."""
         lower = text.lower()
-        sentences = _sentences(text)
-        all_sentences.extend(sentences)
-        words = re.findall(r"[A-Za-z][\w'-]*", text)
-        total_words += len(words)
+        self.sentences.extend(sentences)
+        self.words += len(re.findall(r"[A-Za-z][\w'-]*", text))
+        self.passive_sentences += sum(1 for sentence in sentences if _PASSIVE.search(sentence))
+        for hedge in _HEDGES:
+            self.hedges += len(re.findall(rf"\b{re.escape(hedge)}\b", lower))
+        for softener in _SOFTENERS:
+            self.softeners += len(re.findall(rf"\b{re.escape(softener)}\b", lower))
 
-        # The briefing's `question` field is the review question. A terminal
-        # '?' there is the artefact doing its job, not magazine rhetoric.
-        if "?" in text and where != "question":
-            add(
+    @property
+    def hedges_per_sentence(self) -> float:
+        """Hedges per sentence, rounded as reported in the stats."""
+        n_sentences = len(self.sentences)
+        return round(self.hedges / n_sentences, 3) if n_sentences else 0.0
+
+    @property
+    def passive_ratio(self) -> float:
+        """Share of sentences containing a passive, rounded as reported in the stats."""
+        n_sentences = len(self.sentences)
+        return round(self.passive_sentences / n_sentences, 3) if n_sentences else 0.0
+
+
+# ------------------------------------------------------------ per-block rules
+# Each takes (where, text, sentences) for one prose block, citations stripped,
+# and returns that block's issues. `check_style` runs them in this order.
+
+
+def _punctuation_issues(where: str, text: str, sentences: list[str]) -> list[dict]:
+    """Rhetorical questions and exclamation marks."""
+    issues = []
+    # The briefing's `question` field is the review question. A terminal
+    # '?' there is the artefact doing its job, not magazine rhetoric.
+    if "?" in text and where != "question":
+        issues.append(
+            _issue(
                 "rhetorical-question",
                 "error",
                 where,
                 "Journal prose states; it does not ask the reader questions.",
                 _excerpt(text, text.index("?")),
             )
-        if "!" in text:
-            add(
+        )
+    if "!" in text:
+        issues.append(
+            _issue(
                 "exclamation",
                 "error",
                 where,
                 "Exclamation marks do not appear in journal prose.",
                 _excerpt(text, text.index("!")),
             )
+        )
+    return issues
 
-        m = _SECOND_PERSON.search(text)
-        if m:
-            add(
-                "second-person",
-                "error",
-                where,
-                f"Addresses the reader directly ({m.group(0)!r}).",
-                _excerpt(text, m.start()),
-            )
 
-        for contraction in _CONTRACTIONS:
-            if re.search(rf"\b{re.escape(contraction)}\b", lower):
-                add(
+def _second_person_issues(where: str, text: str, sentences: list[str]) -> list[dict]:
+    """Prose that addresses the reader directly."""
+    m = _SECOND_PERSON.search(text)
+    if not m:
+        return []
+    return [
+        _issue(
+            "second-person",
+            "error",
+            where,
+            f"Addresses the reader directly ({m.group(0)!r}).",
+            _excerpt(text, m.start()),
+        )
+    ]
+
+
+def _contraction_issues(where: str, text: str, sentences: list[str]) -> list[dict]:
+    """The first contraction in the block, if any."""
+    lower = text.lower()
+    for contraction in _CONTRACTIONS:
+        if re.search(rf"\b{re.escape(contraction)}\b", lower):
+            return [
+                _issue(
                     "contraction",
                     "error",
                     where,
                     f"Contraction {contraction!r}; journals write it out.",
                     _excerpt(text, lower.index(contraction)),
                 )
-                break
+            ]
+    return []
 
-        for booster in _BOOSTERS:
-            m = _find(rf"\b{re.escape(booster)}\b", text)
-            if m:
-                add(
+
+def _booster_issues(where: str, text: str, sentences: list[str]) -> list[dict]:
+    """The first hype/booster word in the block, if any."""
+    for booster in _BOOSTERS:
+        m = _find(rf"\b{re.escape(booster)}\b", text)
+        if m:
+            return [
+                _issue(
                     "booster",
                     "error",
                     where,
@@ -583,94 +626,137 @@ def check_style(article: dict, direct_sources: int | None = None) -> dict:
                     "than a cited abstract supports.",
                     _excerpt(text, m.start()),
                 )
-                break
+            ]
+    return []
 
-        for absolute in _ABSOLUTES:
-            m = _find(rf"\b{re.escape(absolute)}\b", text)
-            if m:
-                add(
+
+def _overclaim_issues(where: str, text: str, sentences: list[str]) -> list[dict]:
+    """The first claim of proof in the block, if any."""
+    for absolute in _ABSOLUTES:
+        m = _find(rf"\b{re.escape(absolute)}\b", text)
+        if m:
+            return [
+                _issue(
                     "overclaim",
                     "error",
                     where,
                     f"Claim of proof ({absolute!r}); evidence indicates or supports, it rarely proves.",
                     _excerpt(text, m.start()),
                 )
-                break
+            ]
+    return []
 
-        # Clinical directives. Reporting what a study did is the job; telling a
-        # clinician what to do is a different act, and the one that carries
-        # real-world risk (#102).
-        at = _directive_position(text, sentences)
-        if at is not None:
-            add(
-                "clinical-directive",
-                "error",
-                where,
-                "Instructs a clinician rather than reporting what studies found. "
-                "State what was done and observed; never give a dose, schedule, "
-                "titration or monitoring instruction.",
-                _excerpt(text, at),
-            )
 
-        # First person outside the reviewing frame implies a human author.
-        for m in _FIRST_PERSON.finditer(text):
-            if m.group(0) == "I" and (
-                _ENUMERATOR_BEFORE_I.search(text[: m.start()]) or _I_SQUARED_AFTER.match(text[m.end() :])
-            ):
-                continue  # "Axis I", "Type I error", "I2 = 70%" — not a pronoun
-            if m.group(0) == "US":
-                continue  # "US adults", "US$16 million" — the country, not "us"
-            window = text[max(0, m.start() - 8) : m.end() + 30]
-            if _ALLOWED_FIRST_PERSON.search(window) or _ALLOWED_OUR.match(text[m.start() :]):
-                continue
-            add(
+def _clinical_directive_issues(where: str, text: str, sentences: list[str]) -> list[dict]:
+    """Prose that instructs a clinician rather than reporting what studies found."""
+    # Clinical directives. Reporting what a study did is the job; telling a
+    # clinician what to do is a different act, and the one that carries
+    # real-world risk (#102).
+    at = _directive_position(text, sentences)
+    if at is None:
+        return []
+    return [
+        _issue(
+            "clinical-directive",
+            "error",
+            where,
+            "Instructs a clinician rather than reporting what studies found. "
+            "State what was done and observed; never give a dose, schedule, "
+            "titration or monitoring instruction.",
+            _excerpt(text, at),
+        )
+    ]
+
+
+def _first_person_issues(where: str, text: str, sentences: list[str]) -> list[dict]:
+    """The first first-person pronoun outside the 'here we review' frame, if any."""
+    # First person outside the reviewing frame implies a human author.
+    for m in _FIRST_PERSON.finditer(text):
+        if m.group(0) == "I" and (
+            _ENUMERATOR_BEFORE_I.search(text[: m.start()]) or _I_SQUARED_AFTER.match(text[m.end() :])
+        ):
+            continue  # "Axis I", "Type I error", "I2 = 70%" — not a pronoun
+        if m.group(0) == "US":
+            continue  # "US adults", "US$16 million" — the country, not "us"
+        window = text[max(0, m.start() - 8) : m.end() + 30]
+        if _ALLOWED_FIRST_PERSON.search(window) or _ALLOWED_OUR.match(text[m.start() :]):
+            continue
+        return [
+            _issue(
                 "first-person",
                 "error",
                 where,
                 f"First person ({m.group(0)!r}) outside the 'here we review' frame.",
                 _excerpt(text, m.start()),
             )
-            break
+        ]
+    return []
 
-        for phrase, better in _WORDY.items():
-            if phrase in lower:
-                add(
+
+def _wordiness_issues(where: str, text: str, sentences: list[str]) -> list[dict]:
+    """The first wordy phrase in the block that has a plainer equivalent, if any."""
+    lower = text.lower()
+    for phrase, better in _WORDY.items():
+        if phrase in lower:
+            return [
+                _issue(
                     "wordiness",
                     "warning",
                     where,
                     f"{phrase!r} — prefer {better!r}.",
                     _excerpt(text, lower.index(phrase)),
                 )
-                break
+            ]
+    return []
 
-        for sentence in sentences:
-            sentence_words = re.findall(r"[A-Za-z][\w'-]*", sentence)
-            if len(sentence_words) > LONG_SENTENCE_WORDS:
-                add(
+
+def _long_sentence_issues(where: str, text: str, sentences: list[str]) -> list[dict]:
+    """Every sentence in the block longer than LONG_SENTENCE_WORDS."""
+    issues = []
+    for sentence in sentences:
+        sentence_words = re.findall(r"[A-Za-z][\w'-]*", sentence)
+        if len(sentence_words) > LONG_SENTENCE_WORDS:
+            issues.append(
+                _issue(
                     "long-sentence",
                     "warning",
                     where,
                     f"{len(sentence_words)}-word sentence; split it.",
                     _excerpt(sentence, 0, 70),
                 )
-            if _PASSIVE.search(sentence):
-                passive_sentences += 1
+            )
+    return issues
 
-        for hedge in _HEDGES:
-            total_hedges += len(re.findall(rf"\b{re.escape(hedge)}\b", lower))
-        for softener in _SOFTENERS:
-            total_softeners += len(re.findall(rf"\b{re.escape(softener)}\b", lower))
 
-    n_sentences = len(all_sentences)
-    lengths = [len(re.findall(r"[A-Za-z][\w'-]*", s)) for s in all_sentences]
+_BLOCK_RULES = (
+    _punctuation_issues,
+    _second_person_issues,
+    _contraction_issues,
+    _booster_issues,
+    _overclaim_issues,
+    _clinical_directive_issues,
+    _first_person_issues,
+    _wordiness_issues,
+    _long_sentence_issues,
+)
 
+
+# ----------------------------------------------------- whole-article measures
+
+
+def _hedge_variety(article: dict) -> tuple[dict[str, int], str, int]:
+    """(count of each hedge used, the commonest hedge, its count) across the article."""
     # Which hedges, not just how many. The density rule alone is satisfiable by
     # repeating one stock phrase, and that is exactly what happens.
     body_text = " ".join(_strip_citations(t) for _, t in prose_blocks(article)).lower()
     hedge_counts = {h: len(re.findall(rf"\b{re.escape(h)}\b", body_text)) for h in _HEDGES}
     hedge_counts = {h: n for h, n in hedge_counts.items() if n}
     top_hedge, top_hedge_n = max(hedge_counts.items(), key=lambda kv: kv[1], default=("", 0))
+    return hedge_counts, top_hedge, top_hedge_n
 
+
+def _certainty_grade_hedges(article: dict) -> int:
+    """Hedges credited for the GRADE certainty labels on findings and the verdict."""
     # A structured briefing grades every finding and the verdict, GRADE-style.
     # That grade is the hedge, stated once and explicitly, which is what the
     # density rule is a proxy for; counting only verbal hedges would push the
@@ -681,60 +767,84 @@ def check_style(article: dict, direct_sources: int | None = None) -> dict:
         if isinstance(f, dict) and certainty_level(f.get("certainty"))
     )
     if graded:
-        total_hedges += graded + (1 if overall_certainty(article)[0] else 0)
+        return graded + (1 if overall_certainty(article)[0] else 0)
+    return 0
 
-    hedges_per_sentence = round(total_hedges / n_sentences, 3) if n_sentences else 0.0
-    passive_ratio = round(passive_sentences / n_sentences, 3) if n_sentences else 0.0
-    stats = {
-        "sentences": n_sentences,
-        "words": total_words,
-        "hedges": total_hedges,
+
+def _style_stats(tally: _ProseTally, hedge_counts: dict[str, int], top_hedge: str) -> dict:
+    """The report's `stats` block."""
+    lengths = [len(re.findall(r"[A-Za-z][\w'-]*", s)) for s in tally.sentences]
+    return {
+        "sentences": len(tally.sentences),
+        "words": tally.words,
+        "hedges": tally.hedges,
         "distinct_hedges": len(hedge_counts),
         "commonest_hedge": top_hedge,
-        "hedges_per_sentence": hedges_per_sentence,
-        "softeners": total_softeners,
+        "hedges_per_sentence": tally.hedges_per_sentence,
+        "softeners": tally.softeners,
         "mean_sentence_words": round(statistics.mean(lengths), 1) if lengths else 0.0,
-        "passive_ratio": passive_ratio,
+        "passive_ratio": tally.passive_ratio,
     }
 
+
+# --------------------------------------------------------- whole-article rules
+
+
+def _density_issues(tally: _ProseTally) -> list[dict]:
+    """Under-hedging and passive-voice density, once there is enough prose to measure."""
+    n_sentences = len(tally.sentences)
+    hedges_per_sentence = tally.hedges_per_sentence
+    passive_ratio = tally.passive_ratio
+    issues = []
     # Density checks need a reasonable amount of real prose before they mean
     # anything — a dozen four-word stubs carry no information about hedging.
-    if n_sentences >= MIN_SENTENCES_FOR_DENSITY and total_words >= MIN_WORDS_FOR_DENSITY:
+    if n_sentences >= MIN_SENTENCES_FOR_DENSITY and tally.words >= MIN_WORDS_FOR_DENSITY:
         if hedges_per_sentence < MIN_HEDGES_PER_SENTENCE:
-            add(
-                "under-hedged",
-                "error",
-                "whole article",
-                f"{total_hedges} hedges across {n_sentences} sentences "
-                f"({hedges_per_sentence} per sentence). Research articles hedge "
-                "roughly once every two to three sentences; claims here are stated with "
-                "more certainty than the evidence carries.",
+            issues.append(
+                _issue(
+                    "under-hedged",
+                    "error",
+                    "whole article",
+                    f"{tally.hedges} hedges across {n_sentences} sentences "
+                    f"({hedges_per_sentence} per sentence). Research articles hedge "
+                    "roughly once every two to three sentences; claims here are stated with "
+                    "more certainty than the evidence carries.",
+                )
             )
         if passive_ratio > MAX_PASSIVE_RATIO:
-            add(
-                "passive-voice",
-                "warning",
-                "whole article",
-                f"{passive_ratio:.0%} of sentences are passive; Nature and Science "
-                "both ask for the active voice where it is available.",
+            issues.append(
+                _issue(
+                    "passive-voice",
+                    "warning",
+                    "whole article",
+                    f"{passive_ratio:.0%} of sentences are passive; Nature and Science "
+                    "both ask for the active voice where it is available.",
+                )
             )
+    return issues
 
-    # ---------------------------------------------------------------- substance
-    # These fail a draft for saying too little, rather than for saying it wrongly.
 
+def _section_count_issues(article: dict, direct_sources: int | None) -> list[dict]:
+    """Fewer sections than this review's evidence base can support."""
     n_sections = len(article.get("sections") or [])
     required_sections = _required_sections(direct_sources)
-    briefing = (article or {}).get("form") == "briefing"
     if n_sections and n_sections < required_sections:
-        add(
-            "too-few-sections",
-            "error",
-            "whole article",
-            f"{n_sections} sections; this review needs at least {required_sections}. Add "
-            "sections that develop distinct aspects of the question rather than restating "
-            "the same one.",
-        )
+        return [
+            _issue(
+                "too-few-sections",
+                "error",
+                "whole article",
+                f"{n_sections} sections; this review needs at least {required_sections}. Add "
+                "sections that develop distinct aspects of the question rather than restating "
+                "the same one.",
+            )
+        ]
+    return []
 
+
+def _length_issues(article: dict, total_words: int) -> list[dict]:
+    """A Review body shorter than MIN_BODY_WORDS (informative only; never on a briefing)."""
+    briefing = (article or {}).get("form") == "briefing"
     # Warning, not error, and deliberately so. Calibrating against the curated
     # sample in demo.py showed length does not discriminate: the good sample runs
     # 773 words and the thin, repetitive draft that prompted these rules ran 803.
@@ -744,55 +854,76 @@ def check_style(article: dict, direct_sources: int | None = None) -> dict:
     # The default artefact is a briefing: it is supposed to be short, so the
     # Review word-count does not apply to it.
     if (not briefing) and total_words and total_words < MIN_BODY_WORDS:
-        add(
-            "under-length",
-            "warning",
-            "whole article",
-            f"{total_words} words of body prose, against the {MIN_BODY_WORDS}-1600 a Review "
-            "typically carries. If this is thin rather than merely concise, the remedy is "
-            "more evidence reported in more detail — specific findings, designs and "
-            "populations from the sources — not more words about the same points.",
-        )
+        return [
+            _issue(
+                "under-length",
+                "warning",
+                "whole article",
+                f"{total_words} words of body prose, against the {MIN_BODY_WORDS}-1600 a Review "
+                "typically carries. If this is thin rather than merely concise, the remedy is "
+                "more evidence reported in more detail — specific findings, designs and "
+                "populations from the sources — not more words about the same points.",
+            )
+        ]
+    return []
 
+
+def _hedge_monotony_issues(total_hedges: int, top_hedge: str, top_hedge_n: int) -> list[dict]:
+    """One stock hedge doing most of the hedging."""
     if total_hedges >= MIN_HEDGES_FOR_MONOTONY and top_hedge_n / total_hedges > MAX_HEDGE_SHARE:
-        add(
-            "hedge-monotony",
-            "error",
-            "whole article",
-            f"'{top_hedge}' accounts for {top_hedge_n} of {total_hedges} hedges "
-            f"({top_hedge_n / total_hedges:.0%}). Hedging should track how strong each "
-            "piece of evidence actually is — 'in a single small trial', 'consistently "
-            "across cohorts' — not repeat one stock phrase to meet a quota.",
-        )
+        return [
+            _issue(
+                "hedge-monotony",
+                "error",
+                "whole article",
+                f"'{top_hedge}' accounts for {top_hedge_n} of {total_hedges} hedges "
+                f"({top_hedge_n / total_hedges:.0%}). Hedging should track how strong each "
+                "piece of evidence actually is — 'in a single small trial', 'consistently "
+                "across cohorts' — not repeat one stock phrase to meet a quota.",
+            )
+        ]
+    return []
 
-    if n_sentences >= MIN_SENTENCES_FOR_VARIETY:
+
+def _repetition_issues(all_sentences: list[str]) -> list[dict]:
+    """Repeated sentence openers and verbatim recycled phrases, once there is enough prose."""
+    issues = []
+    if len(all_sentences) >= MIN_SENTENCES_FOR_VARIETY:
         openers = collections.Counter(" ".join(s.split()[:3]).lower().strip(".,;:") for s in all_sentences)
         for opener, count in openers.items():
             if count > MAX_OPENER_REPEATS and len(opener.split()) == 3:
-                add(
-                    "repeated-opener",
-                    "error",
-                    "whole article",
-                    f"{count} sentences open '{opener}...'. Vary how sentences begin; "
-                    "identical openings read as filler.",
-                    opener,
+                issues.append(
+                    _issue(
+                        "repeated-opener",
+                        "error",
+                        "whole article",
+                        f"{count} sentences open '{opener}...'. Vary how sentences begin; "
+                        "identical openings read as filler.",
+                        opener,
+                    )
                 )
                 break
 
         repeat = _repeated_phrase(all_sentences)
         if repeat:
-            add(
-                "recycled-phrasing",
-                "error",
-                "whole article",
-                f"The phrase '{repeat}' appears more than once verbatim. Each section "
-                "should carry information the others do not; if a point has been made, "
-                "develop it rather than restate it.",
-                repeat,
+            issues.append(
+                _issue(
+                    "recycled-phrasing",
+                    "error",
+                    "whole article",
+                    f"The phrase '{repeat}' appears more than once verbatim. Each section "
+                    "should carry information the others do not; if a point has been made, "
+                    "develop it rather than restate it.",
+                    repeat,
+                )
             )
+    return issues
 
-    for where, against, share in _abstract_echoes(article):
-        add(
+
+def _echo_issues(article: dict) -> list[dict]:
+    """Blocks that mostly re-word the answer/abstract or the Introduction."""
+    return [
+        _issue(
             "echoed-abstract",
             "error",
             where,
@@ -801,11 +932,18 @@ def check_style(article: dict, direct_sources: int | None = None) -> dict:
             "Introduction sets up the question and the Conclusions state what is settled "
             f"and what is not. Say something here that {against} does not.",
         )
+        for where, against, share in _abstract_echoes(article)
+    ]
 
+
+def _bundled_citation_issues(article: dict) -> list[dict]:
+    """Too many cited sources that only ever appear inside a citation bundle."""
     never_solo, n_cited = _never_cited_alone(article)
-    if never_solo:
-        listed = ", ".join(f"[{n}]" for n in never_solo)
-        add(
+    if not never_solo:
+        return []
+    listed = ", ".join(f"[{n}]" for n in never_solo)
+    return [
+        _issue(
             "bundled-citations",
             "error",
             "whole article",
@@ -814,10 +952,16 @@ def check_style(article: dict, direct_sources: int | None = None) -> dict:
             "never says what they individually did or found. Give each its own "
             "treatment: design, population, and result.",
         )
+    ]
 
+
+def _uncited_evidence_issues(article: dict) -> list[dict]:
+    """Findings sentences that report a result or a number without a citation."""
     uncited = _uncited_evidence(article)
-    if uncited:
-        add(
+    if not uncited:
+        return []
+    return [
+        _issue(
             "uncited-evidence",
             "error",
             "findings",
@@ -827,6 +971,39 @@ def check_style(article: dict, direct_sources: int | None = None) -> dict:
             "supports must be deleted, not cited.",
             " | ".join(u[:140] for u in uncited[:3]),
         )
+    ]
+
+
+def check_style(article: dict, direct_sources: int | None = None) -> dict:
+    """Return {'issues': [...], 'stats': {...}}.
+
+    Each issue is {'rule', 'severity', 'where', 'detail', 'excerpt'}. Severity is
+    'error' for things no journal would print, 'warning' for matters of degree.
+    """
+    issues: list[dict] = []
+    tally = _ProseTally()
+    for where, raw in prose_blocks(article):
+        text = _strip_citations(raw)
+        sentences = _sentences(text)
+        tally.add_block(text, sentences)
+        for rule in _BLOCK_RULES:
+            issues.extend(rule(where, text, sentences))
+
+    hedge_counts, top_hedge, top_hedge_n = _hedge_variety(article)
+    tally.hedges += _certainty_grade_hedges(article)
+    stats = _style_stats(tally, hedge_counts, top_hedge)
+
+    issues.extend(_density_issues(tally))
+
+    # ---------------------------------------------------------------- substance
+    # These fail a draft for saying too little, rather than for saying it wrongly.
+    issues.extend(_section_count_issues(article, direct_sources))
+    issues.extend(_length_issues(article, tally.words))
+    issues.extend(_hedge_monotony_issues(tally.hedges, top_hedge, top_hedge_n))
+    issues.extend(_repetition_issues(tally.sentences))
+    issues.extend(_echo_issues(article))
+    issues.extend(_bundled_citation_issues(article))
+    issues.extend(_uncited_evidence_issues(article))
 
     return {"issues": issues, "stats": stats}
 
