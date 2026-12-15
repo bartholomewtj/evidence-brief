@@ -38,13 +38,18 @@ STATUS_TIMEOUT = 15.0
 STATUS_FLAGS = ("mailto_set", "s2_key_set")
 
 # papers statuses that mean "no open-access copy", not "OA but empty".
-# `queued_ckn` is Unpaywall (and the rest of the ladder) saying the paper is
-# paywalled; logging that as a failed OA fetch called landmarks fetch failures
-# (#191). `no_oa` is the public `paperfetch-oa` package's equivalent status —
-# same meaning, different name because it has no CKN ladder to queue into
-# (#173). Other non-ok statuses (`unreadable_pdf`, `retry`, `no_doi`) stay
-# fetch failures: those are not a confirmed absence of OA.
-NOT_OA_STATUSES = frozenset({"queued_ckn", "no_oa"})
+# `no_oa` is returned by `paperfetch-oa` (and by a local `papers` CLI when
+# auto-queueing is suppressed); `queued_library` (plus the legacy status
+# constant below for local CLI compatibility) also means confirmed paywalled,
+# not a failed OA fetch (#191, #173). Other non-ok statuses (`unreadable_pdf`,
+# `retry`, `no_doi`) stay fetch failures: those are not a confirmed absence of OA.
+_LEGACY_QUEUED_STATUS = "queued_ckn"
+NOT_OA_STATUSES = frozenset({"no_oa", "queued_library", _LEGACY_QUEUED_STATUS})
+
+# Environment flags honoured by local `papers` CLIs that maintain a library
+# pickup list, preventing `papers get` from auto-queueing during a draft.
+# Public `paperfetch-oa` ignores them.
+_NO_QUEUE_ENV_VARS = ("PAPERS_NO_LIBRARY_QUEUE", "PAPERS_NO_CKN_QUEUE")
 
 # Filled from the last not-OA `papers` record per DOI (`tried` field).
 _TRIED: dict[str, str] = {}
@@ -134,10 +139,10 @@ def _child_env() -> dict[str, str]:
         env["PAPERS_MAILTO"] = mailto
     else:
         env.pop("PAPERS_MAILTO", None)
-    # Private paperfetch writes a CKN miss-list line on `queued_ckn`.
-    # A draft must not fill that pickup list. Public paperfetch-oa
-    # ignores the variable.
-    env["PAPERS_NO_CKN_QUEUE"] = "1"
+    # Keep `papers get` from auto-queueing paywalled DOIs into any local
+    # library pickup list during a draft. Public `paperfetch-oa` ignores these.
+    for var in _NO_QUEUE_ENV_VARS:
+        env[var] = "1"
     return env
 
 
@@ -163,7 +168,7 @@ PUBMED_TIMEOUT = 30
 
 
 def pubmed_records(query: str, limit: int) -> list[dict]:
-    """Run the public or private paperfetch search CLI with its usual environment."""
+    """Run the configured papers search CLI with its usual environment."""
     cmd = _command() or [sys.executable, "-m", "papers"]
     # `--` so a query starting with "-" is not read as an option. The errors
     # name no argv: they reach outcome records and user-facing messages.
@@ -370,9 +375,9 @@ def fetch_via_papers_with_status(
     """Like fetch_via_papers, plus the papers JSON status.
 
     Returns `(text, status)`. `status` is the CLI's `status` field when JSON
-    parsed (`ok`, `queued_ckn`, `no_oa`, `no_doi`, …), or `""` on transport/parse
-    failure. `queued_ckn` and `no_oa` both mean no open-access copy, not a
-    failed OA fetch.
+    parsed (`ok`, `no_oa`, `queued_library`, `no_doi`, …), or `""` on
+    transport/parse failure. `no_oa` and queued-library statuses mean no
+    open-access copy, not a failed OA fetch.
     """
     if not doi or not available(log):
         return "", ""
@@ -417,10 +422,10 @@ def queue_paywalled(
     papers: list,
     log: Callable[[str], None] | None = None,
 ) -> int:
-    """Add paywalled papers to the CKN list via `papers queue`. Returns how many.
+    """Add paywalled papers to the paywalled library pickup list via `papers queue`. Returns how many.
 
-    Uses `papers queue`, not `papers get`. `PAPERS_NO_CKN_QUEUE` on get is
-    unchanged: a draft still cannot fill the list unless the caller asked.
+    Uses `papers queue`, not `papers get`. Auto-queue suppression on get is
+    unchanged: a draft still cannot fill the pickup list unless the caller asked.
     """
     if not papers:
         return 0

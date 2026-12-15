@@ -1,22 +1,18 @@
-# evidence-brief — map
+# evidence-brief (`articlegen`)
 
-Sourced evidence briefings from a question. GitHub `evidence-brief`;
-CLI `articlegen`. Live: https://bartholomewtj.github.io/evidence-brief/
+Sourced evidence briefings from a question. GitHub `bartholomewtj/evidence-brief` · Live: https://bartholomewtj.github.io/evidence-brief/
 
-## Go here for
+## Repo map
 
-| Task | Read |
-|---|---|
-| What it is, how to run | `README.md` |
-| What is on GitHub | `ARCHIVE.md` |
-| Now / what's next | `STATE.md` (local, gitignored; if missing, GitHub issues) |
-| Change the CLI | `articlegen/`; tests in `tests/` |
-
-Old `NEXT-SESSION.md` / `ROADMAP.md` live in `archive/` and are not live.
+- `README.md` — architecture, pipeline overview, CLI usage, and tests
+- `articlegen/` — Python package (CLI, scholarly search, curation, writer, deterministic verifier, renderer, web server)
+- `tests/` — offline test suite (`test_offline.py`, `test_journal_conformance.py`, `test_replays.py`, `test_privacy_hygiene.py`)
+- `tools/` — evaluation scripts and benchmarks
+- `docs/` — pipeline diagram and evaluation report
+- `Dockerfile`, `render.yaml`, `.env.sample` — hosted backend packaging and configuration
 
 ## Standing rules
 
-- Every statistic is checked against the cited papers. Do not invent.
-- Factory (`adws/`, `specs/`, …) stays gitignored.
-- **STATE.md tidy:** rewrite the whole file at session end; never append.
-  Only *now* and at most three *next* actions. Missing is fine.
+- Verify every statistic against the cited papers; never invent citations, DOIs, or figures.
+- Keep all offline tests (`test_offline.py`, `test_journal_conformance.py`, `test_replays.py`, `test_privacy_hygiene.py`) passing without API keys or network access.
+- Never commit secrets, local paths, or private operational notes.

@@ -1197,7 +1197,7 @@ def _log_paywalled_cited(papers: list[Paper], cited: set[int], log: Logger) -> N
     ]
     if not rows:
         return
-    log("Paywalled cited sources (one CKN download away):")
+    log("Paywalled cited sources (library download needed):")
     for paper in rows:
         log(f"  {_normalize_doi(paper.doi)}  {paper.title}")
 

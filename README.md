@@ -134,6 +134,7 @@ articlegen web                      # the site, served locally; drafts land in d
 python tests/test_offline.py
 python tests/test_journal_conformance.py
 python tests/test_replays.py
+python tests/test_privacy_hygiene.py
 ```
 
 Run them as scripts, the way CI does. `tests/replays/` holds real run manifests — do not edit them.

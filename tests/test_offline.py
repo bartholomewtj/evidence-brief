@@ -1945,7 +1945,7 @@ def test_search_cache_survives_a_new_process() -> None:
         # The other two caches ride in the same file, with the same shape rule.
         with sources._cache_open():
             sources._fulltext_cache["PMC1"] = (time.time() + 60, "body text", "")
-            sources._fulltext_cache["papers:10.1000/x1"] = (time.time() + 60, "", "queued_ckn")
+            sources._fulltext_cache["papers:10.1000/x1"] = (time.time() + 60, "", "no_oa")
             sources._pmcid_cache["10.1000/x1"] = (time.time() + 60, "PMC1", True)
             sources._save_cache_locked()
         forget_process()
@@ -1953,7 +1953,7 @@ def test_search_cache_survives_a_new_process() -> None:
             check("full text round-trips",
                   sources._fulltext_cache.get("PMC1", ("", ""))[1] == "body text")
             check("the papers CLI status round-trips",
-                  sources._fulltext_cache.get("papers:10.1000/x1", ("", "", ""))[2] == "queued_ckn")
+                  sources._fulltext_cache.get("papers:10.1000/x1", ("", "", ""))[2] == "no_oa")
             check("the PMCID lookup round-trips",
                   sources._pmcid_cache.get("10.1000/x1") == sources._pmcid_cache["10.1000/x1"]
                   and sources._pmcid_cache["10.1000/x1"][1:] == ("PMC1", True))
@@ -8182,7 +8182,8 @@ def test_full_text_comes_from_the_papers_cli_when_it_is_there() -> None:
             raise paperfetch.subprocess.TimeoutExpired(argv, 120)
 
         non_ok_cases = [
-            ("queued_ckn", lambda argv, **kw: FakeProc(stdout=json.dumps({"status": "queued_ckn"}), returncode=2)),
+            ("no_oa", lambda argv, **kw: FakeProc(stdout=json.dumps({"status": "no_oa"}), returncode=2)),
+            ("queued_library", lambda argv, **kw: FakeProc(stdout=json.dumps({"status": "queued_library"}), returncode=2)),
             ("no_doi", lambda argv, **kw: FakeProc(stdout=json.dumps({"status": "no_doi"}), returncode=1)),
             ("exit 1 empty stdout", lambda argv, **kw: FakeProc(stdout="", returncode=1)),
             ("TimeoutExpired", lambda argv, **kw: raise_timeout(argv)),
@@ -8310,8 +8311,9 @@ def test_full_text_comes_from_the_papers_cli_when_it_is_there() -> None:
             check("fetch_via_papers does not leak into os.environ", before_env == after_env)
             check("subprocess received PAPERS_MAILTO from OPENALEX_MAILTO",
                   env_calls[0][1].get("env", {}).get("PAPERS_MAILTO") == "test@example.com")
-            check("subprocess sets PAPERS_NO_CKN_QUEUE so drafts do not fill the miss list",
-                  env_calls[0][1].get("env", {}).get("PAPERS_NO_CKN_QUEUE") == "1")
+            check("subprocess suppresses auto-queueing so drafts do not fill the pickup list",
+                  all(env_calls[0][1].get("env", {}).get(v) == "1"
+                      for v in paperfetch._NO_QUEUE_ENV_VARS))
         finally:
             os.environ.pop("OPENALEX_MAILTO", None)
     finally:
@@ -8381,16 +8383,16 @@ def test_render_blueprint_declares_scholarly_secrets() -> None:
           "LIBKEY_API_KEY" not in text or "Do not set LIBKEY_API_KEY" in text)
 
 
-def test_queued_ckn_counts_as_no_open_access() -> None:
-    """`queued_ckn` and `no_oa` are both paywalled, not "OA but returned no text".
+def test_not_oa_status_counts_as_no_open_access() -> None:
+    """`queued_library` and `no_oa` are both paywalled, not "OA but returned no text".
 
     Four Grok 4.6 runs (21 Aug 2026) stopped on target of 5, and paywalled
     landmarks (Tesnières 2026) were logged as OA failures because `papers`
-    returning `queued_ckn` produced empty text, which the loop counted as
-    `fetch_failed` (#191). `no_oa` is the public `paperfetch-oa` package's own
-    name for the same outcome (#173) and is covered by the same checks. A
-    timeout or unreadable PDF still is a failed OA fetch. The stop-reason and
-    read-subset-skew lines still print.
+    returning a queued-library status produced empty text, which the loop
+    counted as `fetch_failed` (#191). `no_oa` is the public `paperfetch-oa`
+    package's own name for the same outcome (#173) and is covered by the same
+    checks. A timeout or unreadable PDF still is a failed OA fetch. The
+    stop-reason and read-subset-skew lines still print.
     """
     import json
     from dataclasses import dataclass
@@ -8459,26 +8461,28 @@ def test_queued_ckn_counts_as_no_open_access() -> None:
         reset_paperfetch()
         paperfetch.shutil.which = lambda cmd: "papers"
         paperfetch.subprocess.run = lambda argv, **kw: FakeProc(
-            stdout=json.dumps({"status": "queued_ckn"}), returncode=2)
+            stdout=json.dumps({"status": "queued_library"}), returncode=2)
         text, status = paperfetch.fetch_via_papers_with_status("10.9999/paywalled")
-        check("queued_ckn returns empty text", text == "")
-        check("queued_ckn status is queued_ckn", status == "queued_ckn")
+        check("queued_library returns empty text", text == "")
+        check("queued_library status is queued_library", status == "queued_library")
         check("fetch_via_papers still returns a string",
               isinstance(paperfetch.fetch_via_papers("10.9999/paywalled"), str))
-        check("queued_ckn is in NOT_OA_STATUSES",
-              "queued_ckn" in paperfetch.NOT_OA_STATUSES)
+        check("queued_library is in NOT_OA_STATUSES",
+              "queued_library" in paperfetch.NOT_OA_STATUSES)
+        check("legacy queued status remains in NOT_OA_STATUSES",
+              paperfetch._LEGACY_QUEUED_STATUS in paperfetch.NOT_OA_STATUSES)
 
         # DOI-only paper: no Europe PMC fallthrough, flag set, empty text.
         reset_paperfetch()
         paperfetch.shutil.which = lambda cmd: "papers"
         paperfetch.subprocess.run = lambda argv, **kw: FakeProc(
-            stdout=json.dumps({"status": "queued_ckn"}), returncode=2)
+            stdout=json.dumps({"status": "queued_library"}), returncode=2)
         paywalled = Paper(title="paywalled landmark", abstract="a",
                           doi="10.9999/paywalled")
         body = sources.fetch_full_text(paywalled)
-        check("queued_ckn DOI-only fetch is empty", body == "")
-        check("queued_ckn sets full_text_not_oa", paywalled.full_text_not_oa is True)
-        check("queued_ckn does not set full_text_via", paywalled.full_text_via == "")
+        check("queued_library DOI-only fetch is empty", body == "")
+        check("queued_library sets full_text_not_oa", paywalled.full_text_not_oa is True)
+        check("queued_library does not set full_text_via", paywalled.full_text_via == "")
 
         # Pipeline log: paywalled landmark is no-open-access, not an OA miss.
         paywalled_for_draft = Paper(title="paywalled landmark", abstract="a",
@@ -8486,19 +8490,19 @@ def test_queued_ckn_counts_as_no_open_access() -> None:
         queued = draft_logs(
             [paywalled_for_draft],
             lambda argv, **kw: FakeProc(
-                stdout=json.dumps({"status": "queued_ckn"}), returncode=2),
+                stdout=json.dumps({"status": "queued_library"}), returncode=2),
         )
-        check("queued_ckn run still prints the stop-reason line",
+        check("queued_library run still prints the stop-reason line",
               "stopped because:" in queued)
-        check("queued_ckn run still prints the read-subset-skew line",
+        check("queued_library run still prints the read-subset-skew line",
               "read-subset skew:" in queued)
-        check("queued_ckn increments no-open-access",
+        check("queued_library increments no-open-access",
               "1 had no open-access copy" in queued)
-        check("queued_ckn does not count as OA-but-empty",
+        check("queued_library does not count as OA-but-empty",
               "0 were open access but returned no text" in queued)
 
         # `no_oa` is the public paperfetch-oa package's equivalent status (#173) —
-        # same meaning as queued_ckn, no CKN ladder behind it.
+        # same meaning as queued_library, with no local pickup queue behind it.
         reset_paperfetch()
         paperfetch.shutil.which = lambda cmd: "papers"
         paperfetch.subprocess.run = lambda argv, **kw: FakeProc(
@@ -8554,7 +8558,7 @@ def test_queued_ckn_counts_as_no_open_access() -> None:
               "0 had no open-access copy" in timed)
 
         check("paywalled cited sources are listed under one heading",
-              "Paywalled cited sources (one CKN download away):" in queued)
+              "Paywalled cited sources (library download needed):" in queued)
         check("the paywalled DOI is on the list",
               "10.9999/paywalled" in queued)
     finally:
@@ -8563,8 +8567,8 @@ def test_queued_ckn_counts_as_no_open_access() -> None:
         reset_paperfetch()
 
 
-def test_ckn_loop() -> None:
-    """draft --queue-ckn uses `papers queue`; rerun skips search and sees ingest."""
+def test_library_queue_loop() -> None:
+    """draft --queue-library uses `papers queue`; rerun skips search and sees ingest."""
     import inspect
     import tempfile
     from articlegen import cli, paperfetch, pipeline, sources, web
@@ -8593,8 +8597,8 @@ def test_ckn_loop() -> None:
           "queue_paywalled" not in inspect.getsource(cli.cmd_draft))
     check("cmd_draft still goes through generate_draft",
           "generate_draft(" in inspect.getsource(cli.cmd_draft))
-    check("the hosted app never queues for CKN",
-          "queue-ckn" not in inspect.getsource(web)
+    check("the hosted app never queues for library pickup",
+          "queue-library" not in inspect.getsource(web)
           and "queue_paywalled" not in inspect.getsource(web))
     check("rerun skips search",
           "gather_evidence(" not in inspect.getsource(pipeline.rerun_draft))
@@ -8602,8 +8606,9 @@ def test_ckn_loop() -> None:
           "curate_sources(" not in inspect.getsource(pipeline.rerun_draft))
     check("rerun skips plan_queries",
           "plan_queries(" not in inspect.getsource(pipeline.rerun_draft))
-    check("get still sets PAPERS_NO_CKN_QUEUE",
-          'env["PAPERS_NO_CKN_QUEUE"] = "1"' in inspect.getsource(paperfetch._child_env))
+    check("get still suppresses auto-queueing",
+          "_NO_QUEUE_ENV_VARS" in inspect.getsource(paperfetch._child_env)
+          and all(paperfetch._child_env().get(v) == "1" for v in paperfetch._NO_QUEUE_ENV_VARS))
 
     paywalled = Paper(
         title="Closed landmark", abstract="a", doi="10.9999/paywalled",
@@ -8650,9 +8655,9 @@ def test_ckn_loop() -> None:
                       cli.main(["draft", "topic", "--name", "x"]) == 0)
                 check("no papers queue process on a default draft", queue_calls == [])
                 queue_calls.clear()
-                check("draft --queue-ckn exits 0",
-                      cli.main(["draft", "topic", "--name", "y", "--queue-ckn"]) == 0)
-                check("draft --queue-ckn called papers queue",
+                check("draft --queue-library exits 0",
+                      cli.main(["draft", "topic", "--name", "y", "--queue-library"]) == 0)
+                check("draft --queue-library called papers queue",
                       any("queue" in c for c in queue_calls))
             finally:
                 os.chdir(saved_cwd)
@@ -10536,8 +10541,7 @@ def test_claude_md_still_describes_this_code() -> None:
     # docs/decisions.md the settled history — and drift is as bad in the
     # second: a post-mortem naming a function that no longer exists sends the
     # next reader looking for it.
-    # Those files left the public tree; skip when they are not at repo root
-    # (they live in archive/ on this machine, gitignored).
+    # Those optional local notes are not in the public tree; skip when absent.
     names = ("CLAUDE.md", "docs/decisions.md")
     if not all(os.path.isfile(os.path.join(root, name)) for name in names):
         print("SKIP test_claude_md_still_describes_this_code (docs not in this checkout)")
@@ -11091,8 +11095,8 @@ def main(argv: list[str] | None = None) -> int:
         test_full_text_comes_from_the_papers_cli_when_it_is_there,
         test_scholarly_keys_reach_articlegen_and_papers,
         test_render_blueprint_declares_scholarly_secrets,
-        test_queued_ckn_counts_as_no_open_access,
-        test_ckn_loop,
+        test_not_oa_status_counts_as_no_open_access,
+        test_library_queue_loop,
         test_refresh_reports_new_direct,
         test_one_papers_process_per_run,
         test_hosted_fulltext_prefetch_is_the_target,
