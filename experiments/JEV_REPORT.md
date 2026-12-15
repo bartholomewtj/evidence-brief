@@ -7,7 +7,7 @@ written from them. All dollar figures come from real usage: OpenRouter's
 `usage.cost` on every call, Jev's input tokens times list price. Total spend
 for the study: **$14.66** of a $15 cap.
 
-Harness: `tools/jev_eval/` (`run.py <area> <step>`). Raw results, the cost
+Harness: `experiments/jev_eval/` (`run.py <area> <step>`). Raw results, the cost
 ledger and the hand-check worksheet live in `evals/jev/` (gitignored).
 
 ## Short answer
@@ -127,7 +127,7 @@ Accuracy checks before any writing:
 ## D. End-to-end: today vs the Jev combination
 
 Same frozen pools, Sonnet 5.5 writer and both gates, blind Opus judge
-(`tools/brief_eval.py` rubric and pairwise, both orders). The Jev arm used
+(`experiments/brief_eval.py` rubric and pairwise, both orders). The Jev arm used
 pre-screen → Haiku labels, Jev design labels, source trim and passage trim.
 Today's arm: the shipped `final2` briefing plus one fresh rerun.
 
@@ -198,16 +198,16 @@ batch call (one per pool, under a cent) beats Jev on accuracy. Not wired here.
 
 ```bash
 pip install typesafe-sdk          # plus OPENROUTER_API_KEY, TYPESAFE_API_KEY
-python tools/jev_eval/run.py relevance reference && python tools/jev_eval/run.py relevance llm
-python tools/jev_eval/run.py relevance jev && python tools/jev_eval/run.py relevance cascade
-python tools/jev_eval/run.py claims reference|llm|jev
-python tools/jev_eval/run.py design reference|llm|jev
-python tools/jev_eval/run.py trim jev
-python tools/jev_eval/run.py e2e write && python tools/jev_eval/run.py e2e judge && python tools/jev_eval/run.py e2e compare
-python tools/jev_eval/run.py e2e figures
-python tools/jev_eval/run.py handcheck build      # then fill evals/jev/hand_answers.txt; handcheck apply
-python tools/jev_eval/run.py <area> score
-python tools/jev_eval/run.py spend
+python experiments/jev_eval/run.py relevance reference && python experiments/jev_eval/run.py relevance llm
+python experiments/jev_eval/run.py relevance jev && python experiments/jev_eval/run.py relevance cascade
+python experiments/jev_eval/run.py claims reference|llm|jev
+python experiments/jev_eval/run.py design reference|llm|jev
+python experiments/jev_eval/run.py trim jev
+python experiments/jev_eval/run.py e2e write && python experiments/jev_eval/run.py e2e judge && python experiments/jev_eval/run.py e2e compare
+python experiments/jev_eval/run.py e2e figures
+python experiments/jev_eval/run.py handcheck build      # then fill evals/jev/hand_answers.txt; handcheck apply
+python experiments/jev_eval/run.py <area> score
+python experiments/jev_eval/run.py spend
 ```
 
 Spend by area: relevance $5.32 (references $2.94), claims $4.68 (references

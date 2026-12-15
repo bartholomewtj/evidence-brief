@@ -1,9 +1,9 @@
 """Area B: a claim-support gate (non-numeric overreach) — Jev vs LLMs.
 
-    python tools/jev_eval/run.py claims reference   # Opus 5.5 + Fable 5.1
-    python tools/jev_eval/run.py claims llm         # Luna x2, Haiku x2, Sonnet 5.5 x1
-    python tools/jev_eval/run.py claims jev
-    python tools/jev_eval/run.py claims score
+    python experiments/jev_eval/run.py claims reference   # Opus 5.5 + Fable 5.1
+    python experiments/jev_eval/run.py claims llm         # Luna x2, Haiku x2, Sonnet 5.5 x1
+    python experiments/jev_eval/run.py claims jev
+    python experiments/jev_eval/run.py claims score
 
 The pipeline has no such gate today: `verify.check_statistics` checks numbers
 only. Claims are every cited sentence in the shipped `final2` briefings and the

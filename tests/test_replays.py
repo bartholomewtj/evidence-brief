@@ -44,11 +44,11 @@ from articlegen.style import check_style  # noqa: E402
 from articlegen.style import errors as style_errors  # noqa: E402
 from articlegen.writer import cite_target  # noqa: E402
 
-# tools/ is not a package under articlegen/ — add it to sys.path the same way
-# the repo root is added above, so `tools/claim_probe.py` can be imported by
-# these offline checks without turning tools/ into an installed package.
-TOOLS_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tools")
-sys.path.insert(0, TOOLS_DIR)
+# experiments/ is not a package under articlegen/ — add it to sys.path the same way
+# the repo root is added above, so `experiments/claim_probe.py` can be imported by
+# these offline checks without turning experiments/ into an installed package.
+EXPERIMENTS_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "experiments")
+sys.path.insert(0, EXPERIMENTS_DIR)
 
 REPLAY_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "replays")
 
@@ -287,13 +287,13 @@ def _figure_re_guard(stem: str, draft: Draft, manifest: dict) -> None:
 
 
 def _claim_probe_checks(stem: str, draft: Draft, manifest: dict) -> None:
-    """Offline checks for `tools/claim_probe.py` (issue #246).
+    """Offline checks for `experiments/claim_probe.py` (issue #246).
 
     No network and no model call: this only exercises the deterministic pair
     building, the `run_probe`/`score` seams with stubs, and the "not wired
     in" guard that is the whole point of the issue. Everything routes
     through `check()`, same as the rest of this file, so a missing
-    `tools/claim_probe.py` is a failed check rather than an import crash.
+    `experiments/claim_probe.py` is a failed check rather than an import crash.
     """
     if stem not in EXPECTED or "probe_pairs" not in EXPECTED[stem]:
         check(f"{stem}: has a probe_pairs pin in EXPECTED", False)
@@ -303,7 +303,7 @@ def _claim_probe_checks(stem: str, draft: Draft, manifest: dict) -> None:
     try:
         import claim_probe
     except Exception as exc:
-        check(f"{stem}: tools/claim_probe.py imports without a model key or network", False)
+        check(f"{stem}: experiments/claim_probe.py imports without a model key or network", False)
         print(f"  import error: {type(exc).__name__}: {exc}")
         return
 
@@ -400,13 +400,13 @@ def _claim_probe_checks(stem: str, draft: Draft, manifest: dict) -> None:
     verify_src = _read_source("articlegen", "verify.py")
     render_src = _read_source("articlegen", "render")
     web_src = _read_source("articlegen", "web.py")
-    probe_src = _read_source("tools", "claim_probe.py")
+    probe_src = _read_source("experiments", "claim_probe.py")
     check("articlegen/pipeline.py never mentions claim_probe", "claim_probe" not in pipeline_src)
     check("articlegen/verify.py never mentions claim_probe", "claim_probe" not in verify_src)
     check("articlegen/render never mentions claim_probe", "claim_probe" not in render_src)
     check("articlegen/web.py never mentions claim_probe", "claim_probe" not in web_src)
     check(
-        "tools/claim_probe.py never mentions generate_draft, rerun_draft, "
+        "experiments/claim_probe.py never mentions generate_draft, rerun_draft, "
         "enforce_style or enforce_statistics",
         not any(
             name in probe_src

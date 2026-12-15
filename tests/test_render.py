@@ -1283,7 +1283,7 @@ def test_legacy_draft_fields() -> None:
 def test_structured_briefing() -> None:
     """A briefing finding is a claim, its evidence and a GRADE-style grade.
 
-    Measured on five frozen evidence pools (tools/brief_eval.py), the old
+    Measured on five frozen evidence pools (experiments/brief_eval.py), the old
     one-study-per-bullet findings scored 3.6/10 for synthesis with a blind
     judge; synthesised, graded findings scored 6.0 and won 10 of 10 pairwise
     votes. The page leads with the verdict and shows how sure each claim is.

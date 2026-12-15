@@ -17,8 +17,8 @@ tier on only 14 of 20 labels, with every disagreement collapsing toward
 
 So this script measures it rather than assuming.
 
-    python tools/compare_curation.py --chars 400
-    python tools/compare_curation.py --chars 400 --topics "light therapy" "peer support"
+    python experiments/compare_curation.py --chars 400
+    python experiments/compare_curation.py --chars 400 --topics "light therapy" "peer support"
 
 It fetches each topic's papers **once** and runs curation twice over the same
 list, so the only variable is the prompt length. Costs two curation calls per

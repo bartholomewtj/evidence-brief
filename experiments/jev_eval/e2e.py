@@ -1,10 +1,10 @@
 """End-to-end: the current hosted pipeline vs the best Jev combination.
 
-    python tools/jev_eval/run.py e2e write      # writer + style + figure gates, Sonnet 5.5
-    python tools/jev_eval/run.py e2e judge      # blind rubric (cli:opus, subscription)
-    python tools/jev_eval/run.py e2e compare    # pairwise, both orders
-    python tools/jev_eval/run.py e2e figures    # Jev vs Haiku vs Opus 5.5 on pre-revision figure flags
-    python tools/jev_eval/run.py e2e score
+    python experiments/jev_eval/run.py e2e write      # writer + style + figure gates, Sonnet 5.5
+    python experiments/jev_eval/run.py e2e judge      # blind rubric (cli:opus, subscription)
+    python experiments/jev_eval/run.py e2e compare    # pairwise, both orders
+    python experiments/jev_eval/run.py e2e figures    # Jev vs Haiku vs Opus 5.5 on pre-revision figure flags
+    python experiments/jev_eval/run.py e2e score
 
 Arms, both written by Sonnet 5.5 (the hosted writer) on the same frozen pools:
 

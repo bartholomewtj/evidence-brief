@@ -4,7 +4,7 @@
     TYPESAFE_API_KEY=...            # and `pip install typesafe-sdk`
 
 Two features, each measured on the five frozen eval pools against an
-Opus 5.5 + Fable 5.1 reference (tools/JEV_REPORT.md):
+Opus 5.5 + Fable 5.1 reference (experiments/JEV_REPORT.md):
 
 - `prescreen` — one Jev request per candidate paper (~$0.0024 for 40). A paper
   Jev is confident does not study the question's core subject is labelled

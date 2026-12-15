@@ -1432,7 +1432,7 @@ def _truncate_abstract(abstract: str, limit: int | None) -> str:
     (#117). Relevance labelling plausibly turns on the topic and the population,
     which live in the first few hundred characters — but that is a hypothesis
     about the gate that stops topic drift, and it has to be measured before it
-    is believed. `tools/compare_curation.py` is the measurement.
+    is believed. `experiments/compare_curation.py` is the measurement.
     """
     if not limit or len(abstract) <= limit:
         return abstract
@@ -1524,7 +1524,7 @@ def _format_sources(
 # floor with the `direct` count, and `write_article` omits `tangential` sources
 # from the prompt entirely.
 #
-# `tools/compare_curation.py --chars 400` over four topics, 80 labels:
+# `experiments/compare_curation.py --chars 400` over four topics, 80 labels:
 #
 #   agreement    64/80
 #   direct       27/30 retained   <-- gate degraded
@@ -1933,7 +1933,7 @@ def revise_statistics(
 #
 # One batch call over the sources the writer will see, replacing the metadata
 # regex as the source of Table 1's design column, Fig. 1 and the writer's
-# "Design" line. Same definitions and prompt as `tools/jev_eval/design.py`,
+# "Design" line. Same definitions and prompt as `experiments/jev_eval/design.py`,
 # where a cheap model scored 92-94% exact against an Opus 5.5 + Sonnet 5.5
 # reference plus a hand check, and the regex 40% (most observational studies
 # came out "other", so the writer was told nothing about them).

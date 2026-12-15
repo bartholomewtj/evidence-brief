@@ -1212,7 +1212,7 @@ def test_referenced_works_merge_without_renumbering() -> None:
 def test_hosted_curator_is_haiku() -> None:
     """The hosted path plans with Luna, curates with Haiku 5.5 and writes with
     Sonnet 5.5. Haiku agreed with the reference on 85% of relevance labels to
-    Luna's 69%, at the same price (tools/JEV_REPORT.md)."""
+    Luna's 69%, at the same price (experiments/JEV_REPORT.md)."""
     import inspect
     import urllib.request
 
@@ -1344,7 +1344,9 @@ def test_model_comparison_harness() -> None:
     product. The harness survives as a general cost/quality probe for a future
     pair, so the arithmetic it reports still has to be right.
     """
-    sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tools"))
+    sys.path.insert(
+        0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "experiments")
+    )
     import compare_models
 
     # The prices are the reason the issue exists, so the arithmetic is worth

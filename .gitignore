@@ -9,7 +9,8 @@ venv/
 .env
 .env.*
 !.env.sample
-# generated output (drafts/ is intentionally tracked — local review surface, not Pages)
+# generated output: drafts/ is the local CLI review surface (curated examples live in docs/examples/)
+/drafts/
 # visitor gallery on a local `articlegen web` — hosted copy is Cloudflare R2, not git
 /gallery/
 cloudflare/gallery-worker/node_modules/
@@ -42,6 +43,6 @@ adws/adw_data/sssf.db*
 /NEXT-SESSION.md
 /ROADMAP.md
 
-# Frozen eval pools and judged runs for tools/brief_eval.py. Local only: the
+# Frozen eval pools and judged runs for experiments/brief_eval.py. Local only: the
 # pools hold full-text excerpts, and the runs are large.
 /evals/

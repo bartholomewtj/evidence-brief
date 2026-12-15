@@ -5,7 +5,7 @@ The 10-run bakeoff asked one 3-way Choice over `topic` + abstracts, and never
 emitted `tangential`. TypeSafe's own guidance is: split dimensions, put the
 judgment in instructions, and let code compose. This script measures that.
 
-    python tools/jev_questions.py
+    python experiments/jev_questions.py
 
 Curation gold: frozen Opus labels. Claims gold: hand labels.
 """

@@ -83,7 +83,7 @@ services:
       - key: ARTICLEGEN_PUBLIC_OPENROUTER_KEY
         sync: false
 
-      # Opt-in TypeSafe Jev features (articlegen/jev.py, tools/JEV_REPORT.md).
+      # Opt-in TypeSafe Jev features (articlegen/jev.py, experiments/JEV_REPORT.md).
       # The Dockerfile installs the `jev` extra. Without the key the features
       # log one line and the run continues on the LLM path.
       - key: ARTICLEGEN_JEV

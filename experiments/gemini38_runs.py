@@ -4,8 +4,8 @@
 Same curator + claim probe as the ladder, separate results file so the
 existing 7-model ladder is not overwritten.
 
-    python tools/gemini38_runs.py
-    python tools/gemini38_runs.py --runs 10 --resume
+    python experiments/gemini38_runs.py
+    python experiments/gemini38_runs.py --runs 10 --resume
 """
 
 from __future__ import annotations

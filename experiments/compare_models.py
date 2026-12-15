@@ -7,8 +7,8 @@ The OpenRouter default is `anthropic/claude-opus-5` ($5/$25 per Mtok).
 full-text grounding, the layout rearrange and truthful provenance, and Sonnet
 has never been run through it (#85).
 
-    python tools/compare_models.py "bright light therapy for schizophrenia"
-    python tools/compare_models.py "..." --models anthropic/claude-opus-5 anthropic/claude-sonnet-5
+    python experiments/compare_models.py "bright light therapy for schizophrenia"
+    python experiments/compare_models.py "..." --models anthropic/claude-opus-5 anthropic/claude-sonnet-5
 
 Both runs use the same topic on the same day, and `sources.py` caches searches
 for 24h, so the second run sees the same evidence base as the first. Each
@@ -16,8 +16,8 @@ article is written to `drafts/` so the part that matters can be read.
 
 ## Replay mode (`--replay`)
 
-    python tools/compare_models.py --replay tests/replays/2026-09-05-night-shift-health-risk.json
-    python tools/compare_models.py --replay <manifest> --models anthropic/claude-opus-5 anthropic/claude-sonnet-5
+    python experiments/compare_models.py --replay tests/replays/2026-09-05-night-shift-health-risk.json
+    python experiments/compare_models.py --replay <manifest> --models anthropic/claude-opus-5 anthropic/claude-sonnet-5
 
 Reruns the writer on a saved run manifest instead of searching, so both models
 see the identical pool, relevance labels and full-text excerpts — the only
