@@ -10,7 +10,7 @@ name: Live smoke
 # So this exists, and it is deliberately manual. It spends real OpenRouter
 # credit and a real request against the shared scholarly quota, so it is not
 # on push, not on PR, and not on a schedule. Run it after changing a model id,
-# a ceiling, the routing, or anything in `sources.py` that touches an API.
+# a ceiling, the routing, or anything in `articlegen/sources/` that touches an API.
 on:
   workflow_dispatch:
 
@@ -36,4 +36,4 @@ jobs:
         env:
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
           OPENALEX_MAILTO: ${{ secrets.OPENALEX_MAILTO }}
-        run: python tests/test_offline.py --live
+        run: python tests/live_smoke.py

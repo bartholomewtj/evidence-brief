@@ -21,15 +21,30 @@ import glob
 import os
 import re
 
+from common import (
+    FABLE,
+    HAIKU,
+    LUNA,
+    METER,
+    OPUS55,
+    OUT,
+    RUNS,
+    SONNET,
+    choice,
+    grid,
+    jev,
+    load_draft,
+    load_json,
+    loo_tune,
+    noul,
+    save_json,
+    short,
+)
 from typesafe_sdk import Choice, Noul
 
 from articlegen.llm import generate_json
 from articlegen.sources import full_text_excerpts
 from articlegen.verify import _article_sentences, _paper_haystack
-
-from common import (FABLE, HAIKU, LUNA, METER, OPUS55, OUT, RUNS, SONNET, choice,
-                    grid, jev, load_draft, load_json, loo_tune, noul, save_json,
-                    short)
 
 PATH = os.path.join(OUT, "claims.json")
 LABELS = ("supported", "overreach", "unsupported")
@@ -103,17 +118,23 @@ def build_claims() -> list[dict]:
             if not cited:
                 continue
             k += 1
-            out.append({
-                "id": f"{rs}/{stem}/{k}", "run": rs, "stem": stem, "topic": draft.topic,
-                "sentence": sentence, "cited": cited,
-                "material": {str(i): _paper_haystack(draft.papers[i - 1], shown, i)
-                             for i in cited},
-                "titles": {str(i): draft.papers[i - 1].title for i in cited},
-            })
+            out.append(
+                {
+                    "id": f"{rs}/{stem}/{k}",
+                    "run": rs,
+                    "stem": stem,
+                    "topic": draft.topic,
+                    "sentence": sentence,
+                    "cited": cited,
+                    "material": {str(i): _paper_haystack(draft.papers[i - 1], shown, i) for i in cited},
+                    "titles": {str(i): draft.papers[i - 1].title for i in cited},
+                }
+            )
     return out
 
 
 # ------------------------------------------------------------- LLM gate
+
 
 def _llm_prompt(topic: str, claims: list[dict]) -> str:
     sources = {}
@@ -121,16 +142,21 @@ def _llm_prompt(topic: str, claims: list[dict]) -> str:
         for i in c["cited"]:
             sources[i] = (c["titles"][str(i)], c["material"][str(i)])
     blocks = [f"SOURCE [{i}] {t}\n{m}" for i, (t, m) in sorted(sources.items())]
-    lines = [f"{j}. (cites {', '.join(f'[{i}]' for i in c['cited'])}) {c['sentence']}"
-             for j, c in enumerate(claims, start=1)]
-    return (f"Briefing question: {topic}\n\n=== SOURCES ===\n\n" + "\n\n".join(blocks)
-            + "\n\n=== SENTENCES TO CHECK ===\n\n" + "\n".join(lines))
+    lines = [
+        f"{j}. (cites {', '.join(f'[{i}]' for i in c['cited'])}) {c['sentence']}"
+        for j, c in enumerate(claims, start=1)
+    ]
+    return (
+        f"Briefing question: {topic}\n\n=== SOURCES ===\n\n"
+        + "\n\n".join(blocks)
+        + "\n\n=== SENTENCES TO CHECK ===\n\n"
+        + "\n".join(lines)
+    )
 
 
 def llm_gate(claims: list[dict], model: str) -> dict:
     """{claim id: {verdict, problem}} for one briefing's claims, one call."""
-    res = generate_json(_llm_prompt(claims[0]["topic"], claims), SCHEMA,
-                        system=SYSTEM, model=model)
+    res = generate_json(_llm_prompt(claims[0]["topic"], claims), SCHEMA, system=SYSTEM, model=model)
     out = {}
     for v in res.get("verdicts") or []:
         j = v.get("id")
@@ -153,8 +179,8 @@ def _run_llm(doc, key, model, runs):
     for r in range(len(have), runs):
         run = {"verdicts": {}, "usd": 0.0, "seconds": 0.0, "served_by": [], "per_briefing": {}}
 
-        def one(g):
-            stage = f"claims:{key}:r{r + 1}:{g[0]}/{g[1]}"
+        def one(g, run_idx=r):
+            stage = f"claims:{key}:r{run_idx + 1}:{g[0]}/{g[1]}"
             with METER.stage(stage), METER.capture() as calls:
                 try:
                     v = llm_gate(groups[g], model)
@@ -170,10 +196,17 @@ def _run_llm(doc, key, model, runs):
                 run["usd"] += usd
                 run["seconds"] += sum(c["seconds"] for c in calls)
                 run["served_by"] = sorted(set(run["served_by"]) | {c["model"] for c in calls})
-                run["per_briefing"]["/".join(g)] = {"usd": usd, "n": len(groups[g]),
-                                                     "got": len(v), "error": err}
-                print(f"  {key:10} r{r + 1} {g[0]:6} {short(g[1]):11} {len(v)}/{len(groups[g])} "
-                      f"${usd:.4f} {err[:60]}", flush=True)
+                run["per_briefing"]["/".join(g)] = {
+                    "usd": usd,
+                    "n": len(groups[g]),
+                    "got": len(v),
+                    "error": err,
+                }
+                print(
+                    f"  {key:10} r{r + 1} {g[0]:6} {short(g[1]):11} {len(v)}/{len(groups[g])} "
+                    f"${usd:.4f} {err[:60]}",
+                    flush=True,
+                )
         have.append(run)
         save_json(PATH, doc)
 
@@ -215,16 +248,20 @@ NOULS = {
             "leads to, prevents) where `sources` only report an association or "
             "correlation, or present observational results as an effect?"
         ),
-        criteria={"true": "Causal wording the sources do not license.",
-                  "false": "No causal claim, or the sources report a trial or effect that licenses it."},
+        criteria={
+            "true": "Causal wording the sources do not license.",
+            "false": "No causal claim, or the sources report a trial or effect that licenses it.",
+        },
     ),
     "population": Noul(
         instructions=(
             "Does `sentence` apply a finding to a wider or different population, "
             "setting or group than the one `sources` studied?"
         ),
-        criteria={"true": "The sentence generalises beyond the studied population or setting.",
-                  "false": "The population and setting match what the sources studied."},
+        criteria={
+            "true": "The sentence generalises beyond the studied population or setting.",
+            "false": "The population and setting match what the sources studied.",
+        },
     ),
     "certainty": Noul(
         instructions=(
@@ -232,8 +269,10 @@ NOULS = {
             "give it — dropping a hedge, saying 'shows' where they say "
             "'suggests', or omitting that a result was not significant?"
         ),
-        criteria={"true": "The sentence is more certain than the sources.",
-                  "false": "The certainty matches the sources, or the sentence is more cautious."},
+        criteria={
+            "true": "The sentence is more certain than the sources.",
+            "false": "The certainty matches the sources, or the sentence is more cautious.",
+        },
     ),
     "modifier": Noul(
         instructions=(
@@ -241,24 +280,29 @@ NOULS = {
             "dose, duration, interaction or comparison). Does it attach that "
             "modifier to an outcome for which `sources` do not report it?"
         ),
-        criteria={"true": "A modifier is hung on an outcome the sources did not test it on.",
-                  "false": "There is no such modifier, or the sources report it for every outcome named."},
+        criteria={
+            "true": "A modifier is hung on an outcome the sources did not test it on.",
+            "false": "There is no such modifier, or the sources report it for every outcome named.",
+        },
     ),
     "absent": Noul(
         instructions=(
-            "Does `sentence` report an outcome, comparison or result that none of "
-            "`sources` reports at all?"
+            "Does `sentence` report an outcome, comparison or result that none of `sources` reports at all?"
         ),
-        criteria={"true": "At least one asserted result is not in any cited source.",
-                  "false": "Every result the sentence asserts appears in some cited source."},
+        criteria={
+            "true": "At least one asserted result is not in any cited source.",
+            "false": "Every result the sentence asserts appears in some cited source.",
+        },
     ),
 }
 NOUL_KEYS = tuple(NOULS)
 
 _WORD = re.compile(r"[a-z][a-z\-]{2,}")
-_STOP = set("the and for with that this were was are from than have has had not but "
-            "their they them which who what when where into over under more less among "
-            "between after before those these such also only both each other".split())
+_STOP = set(
+    "the and for with that this were was are from than have has had not but "
+    "their they them which who what when where into over under more less among "
+    "between after before those these such also only both each other".split()
+)
 
 
 def _passages(text: str, sentence: str, budget: int) -> str:
@@ -269,7 +313,7 @@ def _passages(text: str, sentence: str, budget: int) -> str:
         return text
     want = {w for w in _WORD.findall(sentence.lower()) if w not in _STOP}
     chunks = [c for c in re.split(r"(?<=[.!?])\s+", text) if c.strip()]
-    windows = [" ".join(chunks[i:i + 3]) for i in range(0, len(chunks), 3)]
+    windows = [" ".join(chunks[i : i + 3]) for i in range(0, len(chunks), 3)]
     head, rest = windows[:2], list(enumerate(windows[2:], start=2))
     scored = sorted(rest, key=lambda iw: -len(want & set(_WORD.findall(iw[1].lower()))))
     keep, used = set(), sum(len(h) for h in head)
@@ -285,17 +329,26 @@ def jev_state(c: dict) -> dict:
     return {
         "briefing_question": c["topic"],
         "sentence": c["sentence"],
-        "sources": [{"index": i, "title": c["titles"][str(i)],
-                     "text": _passages(c["material"][str(i)], c["sentence"], PER_SOURCE_CHARS)}
-                    for i in c["cited"]],
+        "sources": [
+            {
+                "index": i,
+                "title": c["titles"][str(i)],
+                "text": _passages(c["material"][str(i)], c["sentence"], PER_SOURCE_CHARS),
+            }
+            for i in c["cited"]
+        ],
     }
 
 
 def ask_claim(c: dict) -> dict:
     resp = jev(jev_state(c), {"relation": RELATION, **NOULS})
     lab, conf, probs = choice(resp, "relation")
-    return {"relation": lab, "relation_conf": conf, "relation_probs": probs,
-            **{k: noul(resp, k) for k in NOUL_KEYS}}
+    return {
+        "relation": lab,
+        "relation_conf": conf,
+        "relation_probs": probs,
+        **{k: noul(resp, k) for k in NOUL_KEYS},
+    }
 
 
 def cmd_jev(doc):
@@ -306,10 +359,14 @@ def cmd_jev(doc):
         with METER.stage(f"claims:jev:r{r + 1}"), METER.capture() as calls:
             with cf.ThreadPoolExecutor(max_workers=8) as ex:
                 answers = list(ex.map(METER.staged(ask_claim), claims))
-        runs.append({"answers": {c["id"]: a for c, a in zip(claims, answers)},
-                     "usd": round(sum(x["usd"] for x in calls), 6),
-                     "seconds_sum": round(sum(x["seconds"] for x in calls), 2),
-                     "tokens_in": sum(x["in"] for x in calls)})
+        runs.append(
+            {
+                "answers": {c["id"]: a for c, a in zip(claims, answers, strict=True)},
+                "usd": round(sum(x["usd"] for x in calls), 6),
+                "seconds_sum": round(sum(x["seconds"] for x in calls), 2),
+                "tokens_in": sum(x["in"] for x in calls),
+            }
+        )
         print(f"  jev r{r + 1}: {len(claims)} claims ${runs[-1]['usd']:.5f}", flush=True)
         save_json(PATH, doc)
 
@@ -338,8 +395,13 @@ def flag_margin(a: dict, t_rel=0.0, t_noul=0.5, use=NOUL_KEYS) -> float:
     return min(t_noul - worst, rel_ok - 0.5)
 
 
-USE_SETS = [NOUL_KEYS, ("causal", "population", "modifier", "absent"),
-            ("modifier", "absent"), ("causal", "modifier", "absent"), ()]
+USE_SETS = [
+    NOUL_KEYS,
+    ("causal", "population", "modifier", "absent"),
+    ("modifier", "absent"),
+    ("causal", "modifier", "absent"),
+    (),
+]
 GRID = grid(t_rel=[0.0, 0.2, 0.4], t_noul=[0.5, 0.4, 0.6, 0.7, 0.8], use=USE_SETS)
 
 
@@ -355,7 +417,7 @@ def gold(doc, hand=None) -> dict:
         if k in b and binary(a[k]["verdict"]) == binary(b[k]["verdict"]):
             g[k] = binary(a[k]["verdict"])
     for k, v in (hand or {}).items():
-        if v in ("ok", "flag") and k in a:   # only claims in this (sub)set
+        if v in ("ok", "flag") and k in a:  # only claims in this (sub)set
             g[k] = v
     return g
 
@@ -389,19 +451,29 @@ def bin_summary(g, pred) -> dict:
     fp = sum(1 for k in keys if g[k] == "ok" and pred[k] == "flag")
     tn = sum(1 for k in keys if g[k] == "ok" and pred[k] == "ok")
     n = len(keys)
-    return {"n": n, "tp": tp, "fn": fn, "fp": fp, "tn": tn,
-            "accuracy": round((tp + tn) / n, 4) if n else None,
-            "recall_flag": round(tp / (tp + fn), 4) if tp + fn else None,
-            "precision_flag": round(tp / (tp + fp), 4) if tp + fp else None,
-            "false_flag_rate": round(fp / (fp + tn), 4) if fp + tn else None,
-            "loss": FN_COST * fn + FP_COST * fp}
+    return {
+        "n": n,
+        "tp": tp,
+        "fn": fn,
+        "fp": fp,
+        "tn": tn,
+        "accuracy": round((tp + tn) / n, 4) if n else None,
+        "recall_flag": round(tp / (tp + fn), 4) if tp + fn else None,
+        "precision_flag": round(tp / (tp + fp), 4) if tp + fp else None,
+        "false_flag_rate": round(fp / (fp + tn), 4) if fp + tn else None,
+        "loss": FN_COST * fn + FP_COST * fp,
+    }
 
 
 def score(doc, hand=None) -> dict:
     g = gold(doc, hand)
     stems = sorted({_topic_of(k) for k in g})
-    res = {"gold_n": len(g), "gold_flags": sum(1 for v in g.values() if v == "flag"),
-           "per_arm": {}, "loo_params": {}}
+    res = {
+        "gold_n": len(g),
+        "gold_flags": sum(1 for v in g.values() if v == "flag"),
+        "per_arm": {},
+        "loo_params": {},
+    }
 
     def add(arm, pred, usd):
         row = res["per_arm"].setdefault(arm, {"runs": []})
@@ -413,12 +485,19 @@ def score(doc, hand=None) -> dict:
 
     jr = doc["jev"][0]["answers"]
     for r in doc["jev"]:
-        add("jev_relation_only", {k: binary({"supports": "supported"}.get(a["relation"], "flag"))
-                                  for k, a in r["answers"].items()}, r["usd"])
+        add(
+            "jev_relation_only",
+            {
+                k: binary({"supports": "supported"}.get(a["relation"], "flag"))
+                for k, a in r["answers"].items()
+            },
+            r["usd"],
+        )
         add("jev_default", {k: binary(compose(a, **DEFAULT)) for k, a in r["answers"].items()}, r["usd"])
 
-    chosen = loo_tune(stems, GRID, lambda prm, tr: _loss(
-        g, {k: binary(compose(a, **prm)) for k, a in jr.items()}, tr))
+    chosen = loo_tune(
+        stems, GRID, lambda prm, tr: _loss(g, {k: binary(compose(a, **prm)) for k, a in jr.items()}, tr)
+    )
     res["loo_params"] = {s: {**p, "use": list(p["use"])} for s, p in chosen.items()}
     for r in doc["jev"]:
         pred = {k: binary(compose(a, **chosen[_topic_of(k)])) for k, a in r["answers"].items()}
@@ -431,7 +510,6 @@ def score(doc, hand=None) -> dict:
             continue
         lv = {k: binary(v["verdict"]) for k, v in doc[llm][0]["verdicts"].items()}
         full_usd = doc[llm][0]["usd"]
-        total_chars = sum(sum(len(m) for m in c["material"].values()) for c in claims.values())
         for tau in (0.0, 0.1, 0.2, 0.3, 0.4):
             pred, esc = {}, []
             for k, a in jr.items():
@@ -459,7 +537,7 @@ def score(doc, hand=None) -> dict:
             add(arm, pred, round(usd, 5))
             res["per_arm"][arm]["escalated"] = f"{len(esc)}/{len(jr)}"
 
-    for arm, row in res["per_arm"].items():
+    for _arm, row in res["per_arm"].items():
         rs = row["runs"]
         for k in ("accuracy", "recall_flag", "precision_flag", "false_flag_rate", "loss"):
             vals = [r[k] for r in rs if r[k] is not None]
@@ -474,10 +552,10 @@ def subset(doc, keep) -> dict:
     ids = {c["id"] for c in doc["claims"] if keep(c)}
     out = dict(doc, claims=[c for c in doc["claims"] if c["id"] in ids])
     for key in ("ref_opus55", "ref_fable", "luna", "haiku", "sonnet"):
-        out[key] = [dict(r, verdicts={k: v for k, v in r["verdicts"].items() if k in ids})
-                    for r in doc.get(key, [])]
-    out["jev"] = [dict(r, answers={k: v for k, v in r["answers"].items() if k in ids})
-                  for r in doc["jev"]]
+        out[key] = [
+            dict(r, verdicts={k: v for k, v in r["verdicts"].items() if k in ids}) for r in doc.get(key, [])
+        ]
+    out["jev"] = [dict(r, answers={k: v for k, v in r["answers"].items() if k in ids}) for r in doc["jev"]]
     return out
 
 
@@ -491,8 +569,7 @@ def leading_cite(c) -> bool:
 def cmd_score(doc):
     hand = load_json(os.path.join(OUT, "hand_claims.json"), {})
     out = {}
-    for name, keep in (("final2", lambda c: c["run"] == "final2"),
-                       ("misattributed", leading_cite)):
+    for name, keep in (("final2", lambda c: c["run"] == "final2"), ("misattributed", leading_cite)):
         print(f"\n== {name}")
         out[name] = _print_scores(score(subset(doc, keep), hand))
     save_json(os.path.join(OUT, "claims_scores.json"), out)
@@ -502,9 +579,11 @@ def _print_scores(res):
     print(f"gold n={res['gold_n']} flags={res['gold_flags']}")
     print(f"{'arm':26} {'acc':>6} {'recall':>7} {'prec':>6} {'falseflag':>9} {'loss':>6} {'$':>8}")
     for arm, r in sorted(res["per_arm"].items(), key=lambda kv: kv[1]["loss"] or 0):
-        print(f"{arm:26} {r['accuracy'] or 0:.3f} {r['recall_flag'] or 0:7.3f} {r['precision_flag'] or 0:6.3f} "
-              f"{r['false_flag_rate'] or 0:9.3f} {r['loss'] or 0:6.1f} {r['usd_all_128'] or 0:8.4f} "
-              f"{r.get('escalated', '')}")
+        print(
+            f"{arm:26} {r['accuracy'] or 0:.3f} {r['recall_flag'] or 0:7.3f} {r['precision_flag'] or 0:6.3f} "
+            f"{r['false_flag_rate'] or 0:9.3f} {r['loss'] or 0:6.1f} {r['usd_all_128'] or 0:8.4f} "
+            f"{r.get('escalated', '')}"
+        )
     return res
 
 

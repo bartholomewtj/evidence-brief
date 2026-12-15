@@ -20,7 +20,7 @@ from __future__ import annotations
 import copy
 import json
 import re
-from typing import Callable
+from collections.abc import Callable
 
 from .briefing import normalize_briefing, revised_findings
 from .llm import generate_json
@@ -83,6 +83,7 @@ def query_routes(queries: list[str]) -> int:
         if not placed:
             clusters.append([q])
     return len(clusters)
+
 
 _QUERY_SCHEMA = {
     "type": "object",
@@ -173,9 +174,18 @@ _ARTICLE_SCHEMA = {
             "type": "object",
             "properties": {
                 "source_index": {"type": "integer", "description": "SOURCE number of the featured study"},
-                "limitations": {"type": "string", "description": "1-2 sentences: what this study could not show — design limits, sample, follow-up — from its abstract only."},
-                "method": {"type": "string", "description": "1-2 sentences on design/method, from its abstract only."},
-                "results": {"type": "string", "description": "1-2 sentences on the main result, from its abstract only."},
+                "limitations": {
+                    "type": "string",
+                    "description": "1-2 sentences: what this study could not show — design limits, sample, follow-up — from its abstract only.",
+                },
+                "method": {
+                    "type": "string",
+                    "description": "1-2 sentences on design/method, from its abstract only.",
+                },
+                "results": {
+                    "type": "string",
+                    "description": "1-2 sentences on the main result, from its abstract only.",
+                },
             },
             "required": ["source_index", "method", "results", "limitations"],
             "additionalProperties": False,
@@ -229,8 +239,14 @@ _ARTICLE_SCHEMA = {
         },
     },
     "required": [
-        "title", "abstract", "keywords", "featured_study",
-        "sections", "key_points", "glossary", "references",
+        "title",
+        "abstract",
+        "keywords",
+        "featured_study",
+        "sections",
+        "key_points",
+        "glossary",
+        "references",
     ],
     "additionalProperties": False,
 }
@@ -279,8 +295,7 @@ _BRIEFING_SCHEMA = {
             },
             "required": ["level", "reason"],
             "additionalProperties": False,
-            "description": "Overall certainty of the evidence for the verdict, "
-            "GRADE-style.",
+            "description": "Overall certainty of the evidence for the verdict, GRADE-style.",
         },
         "findings": {
             "type": "array",
@@ -363,8 +378,16 @@ _BRIEFING_SCHEMA = {
         },
     },
     "required": [
-        "title", "question", "answer", "certainty", "findings", "unknowns",
-        "open_these", "keywords", "glossary", "references",
+        "title",
+        "question",
+        "answer",
+        "certainty",
+        "findings",
+        "unknowns",
+        "open_these",
+        "keywords",
+        "glossary",
+        "references",
     ],
     "additionalProperties": False,
 }
@@ -476,7 +499,8 @@ _DATE_RULE = """\
 month-first ("August 24, 2026", "8/24/2026"). Month and year alone \
 ("March 2025") is unchanged."""
 
-_WRITER_SYSTEM = """\
+_WRITER_SYSTEM = (
+    """\
 You write Review articles for a leading scientific journal — the register of a \
 Nature Reviews or Science Review piece: precise, hedged, impersonal, and readable \
 by a scientist outside the field. You are NOT writing a magazine feature.
@@ -520,9 +544,15 @@ extrapolated from Y"). Never imply an evidence base that the direct sources don'
 support. Do NOT state counts or tallies of the evidence — how many sources were \
 cited, how many are direct, related or background, and the year range are computed \
 and printed for you. Every count you write is one that can contradict them.
-""" + _WORKING_SET_RULE + """
-""" + _TOPIC_FIDELITY_RULE + """
-""" + _DATE_RULE + """
+"""
+    + _WORKING_SET_RULE
+    + """
+"""
+    + _TOPIC_FIDELITY_RULE
+    + """
+"""
+    + _DATE_RULE
+    + """
 - featured_study: summarize the single most relevant study's method and results \
 FROM ITS ABSTRACT ONLY. Prefer the most-relevant source you were given. It is \
 printed as a boxed display item, so it must stand alone.
@@ -650,9 +680,11 @@ titrated upward by 15 minutes each week."
 light daily, increasing by 15 minutes weekly; no controlled study has tested \
 this schedule."
 """
+)
 
 
-_BRIEFING_SYSTEM = """\
+_BRIEFING_SYSTEM = (
+    """\
 You write evidence briefings — one page a clinician or researcher can send. \
 The register is a scientific synthesis speaking about other people's work: \
 precise, hedged, impersonal. You are NOT writing a magazine feature, a \
@@ -794,9 +826,15 @@ extrapolation.
 Grade down for risk of bias, inconsistency, indirectness and imprecision. \
 A grade the evidence cannot carry is worse \
 than a modest one.
-""" + _WORKING_SET_RULE + """
-""" + _TOPIC_FIDELITY_RULE + """
-""" + _DATE_RULE + """
+"""
+    + _WORKING_SET_RULE
+    + """
+"""
+    + _TOPIC_FIDELITY_RULE
+    + """
+"""
+    + _DATE_RULE
+    + """
 - Hedge to the evidence in front of you, and vary how: "in a single small trial", \
 "consistently across three cohorts", "no controlled study has tested". With a \
 certainty grade on every finding, the prose does not need to hedge every clause: \
@@ -836,9 +874,12 @@ marks; boosters and hype ("clearly", "obviously", "dramatically", "remarkable", 
 ("proves", "definitively", "conclusively"); "in order to"; "utilize"; scare \
 quotes; jokes; emoji.
 """
+)
 
 
-_REVISE_SYSTEM = _WRITER_SYSTEM + """
+_REVISE_SYSTEM = (
+    _WRITER_SYSTEM
+    + """
 
 You are now REVISING an existing draft rather than writing a new one. Return the \
 complete article in the same JSON shape, with only the prose changed. Every \
@@ -846,6 +887,7 @@ complete article in the same JSON shape, with only the prose changed. Every \
 claim; the section headings, the reference list and every number must be \
 unchanged. Do not add claims, sources or figures.
 """
+)
 
 # The same job, returned as a list of replaced blocks instead of a whole article.
 #
@@ -858,7 +900,9 @@ unchanged. Do not add claims, sources or figures.
 #
 # `check_style` already reports a `where` for every issue, so the model is being
 # asked for exactly the blocks that were named.
-_REVISE_PATCH_SYSTEM = _WRITER_SYSTEM + """
+_REVISE_PATCH_SYSTEM = (
+    _WRITER_SYSTEM
+    + """
 
 You are now REVISING an existing draft rather than writing a new one, and you \
 return ONLY the blocks you changed — not the whole article.
@@ -873,6 +917,7 @@ Do not add claims, sources or figures unless the brief explicitly tells you the 
 draft is too thin, in which case new material must come from the SOURCES and \
 carry its SOURCE number.
 """
+)
 
 # Uniform shape on purpose: `replacement` is always a list of strings, so the
 # schema has no optional properties and no per-block variants. A single-string
@@ -941,10 +986,7 @@ def apply_revisions(article: dict, edits: list[dict]) -> tuple[dict, list[str]]:
     revised = copy.deepcopy(article)
     applied: list[str] = []
 
-    headings = {
-        (s.get("heading") or "").strip().lower(): s
-        for s in revised.get("sections") or []
-    }
+    headings = {(s.get("heading") or "").strip().lower(): s for s in revised.get("sections") or []}
 
     for edit in edits or []:
         where = str(edit.get("where") or "").strip()
@@ -981,23 +1023,28 @@ def apply_revisions(article: dict, edits: list[dict]) -> tuple[dict, list[str]]:
 
     return revised, applied
 
+
 # When open-access full texts ride along in the payload, the abstracts-only
 # framing above becomes false — and a prompt that lies about its own inputs
 # teaches the model to ignore it. The full-text variants are derived by
 # substitution so the two framings cannot drift apart; a test pins that every
 # substitution still finds its target.
 _FULLTEXT_SUBSTITUTIONS = (
-    ("You are working from ABSTRACTS ONLY — never the full papers. This constrains you:",
-     "You are working from the abstract of every source, plus the open-access FULL "
-     "TEXT included below for some of them (the rest say so and stay abstract-only). "
-     "This constrains you:"),
-    ("if that exact figure appears in the abstract you are citing",
-     "if that exact figure appears in the abstract or included full text of the "
-     "source you are citing"),
-    ("If the abstract doesn't give the number,",
-     "If the material you were given doesn't contain the number,"),
-    ("FROM ITS ABSTRACT ONLY",
-     "from its abstract and included full text ONLY"),
+    (
+        "You are working from ABSTRACTS ONLY — never the full papers. This constrains you:",
+        "You are working from the abstract of every source, plus the open-access FULL "
+        "TEXT included below for some of them (the rest say so and stay abstract-only). "
+        "This constrains you:",
+    ),
+    (
+        "if that exact figure appears in the abstract you are citing",
+        "if that exact figure appears in the abstract or included full text of the source you are citing",
+    ),
+    (
+        "If the abstract doesn't give the number,",
+        "If the material you were given doesn't contain the number,",
+    ),
+    ("FROM ITS ABSTRACT ONLY", "from its abstract and included full text ONLY"),
 )
 
 
@@ -1011,7 +1058,9 @@ _WRITER_SYSTEM_FULLTEXT = _with_fulltext_framing(_WRITER_SYSTEM)
 _REVISE_SYSTEM_FULLTEXT = _with_fulltext_framing(_REVISE_SYSTEM)
 _REVISE_PATCH_SYSTEM_FULLTEXT = _with_fulltext_framing(_REVISE_PATCH_SYSTEM)
 
-_REVISE_BRIEFING_SYSTEM = _BRIEFING_SYSTEM + """
+_REVISE_BRIEFING_SYSTEM = (
+    _BRIEFING_SYSTEM
+    + """
 
 You are now REVISING an existing briefing rather than writing a new one. Return the \
 complete briefing in the same JSON shape, with only the prose changed. Every \
@@ -1019,8 +1068,11 @@ complete briefing in the same JSON shape, with only the prose changed. Every \
 claim; `open_these`, the reference list and every number must be unchanged. Do not \
 add claims, sources or figures.
 """
+)
 
-_REVISE_BRIEFING_PATCH_SYSTEM = _BRIEFING_SYSTEM + """
+_REVISE_BRIEFING_PATCH_SYSTEM = (
+    _BRIEFING_SYSTEM
+    + """
 
 You are now REVISING an existing briefing rather than writing a new one, and you \
 return ONLY the blocks you changed — not the whole briefing.
@@ -1040,12 +1092,15 @@ as it is and stay attached to the same claim, and every number must be unchanged
 Do not add claims, sources or figures unless the brief explicitly tells you the \
 draft is too thin and names the sources to pull from.
 """
+)
 
 _BRIEFING_SYSTEM_FULLTEXT = _with_fulltext_framing(_BRIEFING_SYSTEM)
 _REVISE_BRIEFING_SYSTEM_FULLTEXT = _with_fulltext_framing(_REVISE_BRIEFING_SYSTEM)
 _REVISE_BRIEFING_PATCH_SYSTEM_FULLTEXT = _with_fulltext_framing(_REVISE_BRIEFING_PATCH_SYSTEM)
 
-_REVISE_FIGURES_PATCH_SYSTEM = _WRITER_SYSTEM + """
+_REVISE_FIGURES_PATCH_SYSTEM = (
+    _WRITER_SYSTEM
+    + """
 
 You are now REVISING an existing draft rather than writing a new one, and you \
 return ONLY the blocks you changed -- not the whole article.
@@ -1063,8 +1118,11 @@ the brief does not name out of your reply entirely; anything you omit is kept \
 exactly as it is. Every other "[N]" citation marker must survive exactly as it \
 is and stay attached to the same claim.
 """
+)
 
-_REVISE_BRIEFING_FIGURES_PATCH_SYSTEM = _BRIEFING_SYSTEM + """
+_REVISE_BRIEFING_FIGURES_PATCH_SYSTEM = (
+    _BRIEFING_SYSTEM
+    + """
 
 You are now REVISING an existing draft rather than writing a new one, and you \
 return ONLY the blocks you changed -- not the whole article.
@@ -1087,6 +1145,7 @@ the brief does not name out of your reply entirely; anything you omit is kept \
 exactly as it is. Every other "[N]" citation marker must survive exactly as it \
 is and stay attached to the same claim.
 """
+)
 
 
 # The idea card may name the question's parts. Naming them once at the ideas
@@ -1148,10 +1207,7 @@ def format_pico(pico) -> str:
     for field in PICO_FIELDS:
         if field in cleaned:
             lines.append(f"  {PICO_LABELS[field]}: {cleaned[field]}")
-    lines.append(
-        "Only the parts listed are specified; a part that is not listed does "
-        "not narrow the topic."
-    )
+    lines.append("Only the parts listed are specified; a part that is not listed does not narrow the topic.")
     return "\n".join(lines) + "\n\n"
 
 
@@ -1217,7 +1273,9 @@ def plan_queries(
         save_pubmed(result)
         core_entity = (result.get("core_entity") or "").strip()
         if queries and query_routes(queries) <= 1:
-            log(f"Planned queries are near-duplicates ({query_routes(queries)} route); requesting one distinct extra query")
+            log(
+                f"Planned queries are near-duplicates ({query_routes(queries)} route); requesting one distinct extra query"
+            )
             planned_lines = "\n".join(f"  {i}. {q}" for i, q in enumerate(queries, 1))
             follow_prompt = (
                 f"I want journal articles to support an evidence briefing about: {topic!r}\n\n"
@@ -1243,7 +1301,11 @@ def plan_queries(
             candidate = None
             for cand in follow_res.get("queries") or []:
                 cand = (cand or "").strip()
-                if cand and cand.lower() not in seen_lower and not any(queries_are_near_duplicates(cand, q) for q in queries):
+                if (
+                    cand
+                    and cand.lower() not in seen_lower
+                    and not any(queries_are_near_duplicates(cand, q) for q in queries)
+                ):
                     candidate = cand
                     break
             if candidate:
@@ -1353,10 +1415,14 @@ def plan_queries(
         q = (q or "").strip()
         if q and q.lower() not in seen_lower and not any(queries_are_near_duplicates(q, s) for s in queries):
             queries.append(q)
-            return queries[:MAX_PLANNED_QUERIES], (result.get("core_entity") or retry_result.get("core_entity") or "").strip()
+            return queries[:MAX_PLANNED_QUERIES], (
+                result.get("core_entity") or retry_result.get("core_entity") or ""
+            ).strip()
 
     log("Planner failed to provide a distinct extra query; using supplied terms unchanged")
-    return queries[:MAX_PLANNED_QUERIES], (result.get("core_entity") or retry_result.get("core_entity") or "").strip()
+    return queries[:MAX_PLANNED_QUERIES], (
+        result.get("core_entity") or retry_result.get("core_entity") or ""
+    ).strip()
 
 
 def _truncate_abstract(abstract: str, limit: int | None) -> str:
@@ -1440,9 +1506,7 @@ def _format_sources(
             f"Abstract: {abstract}"
         )
         if excerpts and index in excerpts:
-            block += (
-                "\nFull text (open access; may be truncated):\n" + excerpts[index]
-            )
+            block += "\nFull text (open access; may be truncated):\n" + excerpts[index]
         elif excerpts:
             block += "\n(Abstract only — no open-access full text was available.)"
         return block
@@ -1482,9 +1546,13 @@ CURATION_ABSTRACT_CHARS = None
 
 
 def curate_sources(
-    topic: str, papers: list[Paper], model: str | None = None, api_key: str | None = None,
+    topic: str,
+    papers: list[Paper],
+    model: str | None = None,
+    api_key: str | None = None,
     abstract_chars: int | None = None,
-    *, pico: dict | None = None,
+    *,
+    pico: dict | None = None,
 ) -> dict:
     """Score each paper's relevance to the exact topic. Returns:
     {relevance: {index: label}, most_relevant_index: int,
@@ -1514,8 +1582,12 @@ def curate_sources(
             api_key=api_key,
         )
     except Exception as exc:
-        return {"relevance": {}, "most_relevant_index": None, "counts": {},
-                "error": f"{type(exc).__name__}: {exc}"[:200]}
+        return {
+            "relevance": {},
+            "most_relevant_index": None,
+            "counts": {},
+            "error": f"{type(exc).__name__}: {exc}"[:200],
+        }
 
     relevance: dict[int, str] = {}
     for a in result.get("assessments", []):
@@ -1528,8 +1600,12 @@ def curate_sources(
         for level in ("direct", "related", "tangential")
     }
     if not relevance:
-        return {"relevance": {}, "most_relevant_index": None, "counts": {},
-                "error": "the model returned no usable relevance labels"}
+        return {
+            "relevance": {},
+            "most_relevant_index": None,
+            "counts": {},
+            "error": "the model returned no usable relevance labels",
+        }
     mri = result.get("most_relevant_index")
     if not (isinstance(mri, int) and 1 <= mri <= len(papers)):
         # fall back to a direct source, else the first
@@ -1603,10 +1679,7 @@ def _writer_context(
         context += "\n\n"
     if mri:
         if kind == "briefing":
-            context += (
-                f"Suggested paper to put first in `open_these` (most relevant): "
-                f"SOURCE {mri}.\n\n"
-            )
+            context += f"Suggested paper to put first in `open_these` (most relevant): SOURCE {mri}.\n\n"
         else:
             context += f"Suggested study to feature (most relevant): SOURCE {mri}.\n\n"
     excerpts = full_text_excerpts(papers)
@@ -1648,10 +1721,7 @@ def _writer_context(
     shown = len(papers) - len(omit)
     target = cite_target(counts.get("direct") if counts else None, shown)
     if shown > target:
-        direct_clause = (
-            f", of which {counts.get('direct', 0)} are directly on-topic"
-            if counts else ""
-        )
+        direct_clause = f", of which {counts.get('direct', 0)} are directly on-topic" if counts else ""
         context += (
             f"WORKING SET. {len(papers)} records were screened and {shown} are "
             f"reproduced below{direct_clause}. Cite AT MOST {target} of them — the "
@@ -1703,8 +1773,7 @@ def write_briefing(
     api_key: str | None = None,
 ) -> dict:
     """Write the default artefact: a one-page sourced evidence briefing."""
-    context, use_full_text = _writer_context(
-        topic, papers, style_note, curation or {}, kind="briefing")
+    context, use_full_text = _writer_context(topic, papers, style_note, curation or {}, kind="briefing")
     article = generate_json(
         context,
         _BRIEFING_SCHEMA,
@@ -1726,8 +1795,7 @@ def write_article(
     api_key: str | None = None,
 ) -> dict:
     """Write the `--long` Review as structured JSON, grounded in the fetched abstracts."""
-    context, use_full_text = _writer_context(
-        topic, papers, style_note, curation or {}, kind="article")
+    context, use_full_text = _writer_context(topic, papers, style_note, curation or {}, kind="article")
     article = generate_json(
         context,
         _ARTICLE_SCHEMA,
@@ -1775,8 +1843,7 @@ def revise_prose(
         context += (
             "SOURCES — the material this article must be grounded in. Anything you "
             "add must come from here and be cited by its SOURCE number:\n\n"
-            + _format_sources(papers, relevance, excerpts,
-                              omit=writer_omitted(curation, papers))
+            + _format_sources(papers, relevance, excerpts, omit=writer_omitted(curation, papers))
             + "\n\n"
         )
     else:
@@ -1787,23 +1854,27 @@ def revise_prose(
     if rewrite_whole:
         if briefing:
             schema = _BRIEFING_SCHEMA
-            system = (_REVISE_BRIEFING_SYSTEM_FULLTEXT if use_full_text
-                      else _REVISE_BRIEFING_SYSTEM)
+            system = _REVISE_BRIEFING_SYSTEM_FULLTEXT if use_full_text else _REVISE_BRIEFING_SYSTEM
         else:
             schema = _ARTICLE_SCHEMA
             system = _REVISE_SYSTEM_FULLTEXT if use_full_text else _REVISE_SYSTEM
         revised = generate_json(
-            context, schema, system=system, model=model, deep=True, api_key=api_key,
+            context,
+            schema,
+            system=system,
+            model=model,
+            deep=True,
+            api_key=api_key,
         )
         revised["form"] = article.get("form")
         return normalize_briefing(revised) if briefing else revised
 
     if briefing:
-        patch_system = (_REVISE_BRIEFING_PATCH_SYSTEM_FULLTEXT if use_full_text
-                        else _REVISE_BRIEFING_PATCH_SYSTEM)
+        patch_system = (
+            _REVISE_BRIEFING_PATCH_SYSTEM_FULLTEXT if use_full_text else _REVISE_BRIEFING_PATCH_SYSTEM
+        )
     else:
-        patch_system = (_REVISE_PATCH_SYSTEM_FULLTEXT if use_full_text
-                        else _REVISE_PATCH_SYSTEM)
+        patch_system = _REVISE_PATCH_SYSTEM_FULLTEXT if use_full_text else _REVISE_PATCH_SYSTEM
     result = generate_json(
         context,
         _REVISION_SCHEMA,
@@ -1838,16 +1909,9 @@ def revise_statistics(
     or claims.
     """
     draft_json = json.dumps(article, ensure_ascii=False, indent=1)
-    context = (
-        f"{brief}\n\n"
-        "Here is the draft to revise, as JSON:\n\n"
-        f"{draft_json}"
-    )
+    context = f"{brief}\n\nHere is the draft to revise, as JSON:\n\n{draft_json}"
     briefing = is_briefing(article)
-    patch_system = (
-        _REVISE_BRIEFING_FIGURES_PATCH_SYSTEM if briefing
-        else _REVISE_FIGURES_PATCH_SYSTEM
-    )
+    patch_system = _REVISE_BRIEFING_FIGURES_PATCH_SYSTEM if briefing else _REVISE_FIGURES_PATCH_SYSTEM
     result = generate_json(
         context,
         _REVISION_SCHEMA,
@@ -1897,17 +1961,28 @@ _DESIGN_SYSTEM = (
 
 _DESIGN_SCHEMA = {
     "type": "object",
-    "properties": {"labels": {"type": "array", "items": {
-        "type": "object",
-        "properties": {"index": {"type": "integer"},
-                       "design": {"type": "string", "enum": list(DESIGN_DEFINITIONS)}},
-        "required": ["index", "design"], "additionalProperties": False}}},
-    "required": ["labels"], "additionalProperties": False,
+    "properties": {
+        "labels": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "index": {"type": "integer"},
+                    "design": {"type": "string", "enum": list(DESIGN_DEFINITIONS)},
+                },
+                "required": ["index", "design"],
+                "additionalProperties": False,
+            },
+        }
+    },
+    "required": ["labels"],
+    "additionalProperties": False,
 }
 
 
-def label_designs(papers: list[Paper], indices: list[int], model: str | None = None,
-                  api_key: str | None = None) -> dict[int, str]:
+def label_designs(
+    papers: list[Paper], indices: list[int], model: str | None = None, api_key: str | None = None
+) -> dict[int, str]:
     """{1-based index: design} for `indices`, in batches of DESIGN_BATCH.
 
     A batch that fails or omits a paper leaves it unlabelled; the caller keeps
@@ -1916,17 +1991,23 @@ def label_designs(papers: list[Paper], indices: list[int], model: str | None = N
     out: dict[int, str] = {}
     errors = []
     for start in range(0, len(indices), DESIGN_BATCH):
-        chunk = indices[start:start + DESIGN_BATCH]
+        chunk = indices[start : start + DESIGN_BATCH]
         blocks = []
         for j, i in enumerate(chunk, start=1):
             p = papers[i - 1]
             blocks.append(
                 f"PAPER {j}\nTitle: {p.title}\nVenue: {p.venue or ''}\n"
                 f"Publication types: {', '.join(p.publication_types) or 'none'}\n"
-                f"Abstract: {(p.abstract or '')[:DESIGN_ABSTRACT_CHARS]}")
+                f"Abstract: {(p.abstract or '')[:DESIGN_ABSTRACT_CHARS]}"
+            )
         try:
-            res = generate_json("Label the design of every paper below.\n\n" + "\n\n".join(blocks),
-                                _DESIGN_SCHEMA, system=_DESIGN_SYSTEM, model=model, api_key=api_key)
+            res = generate_json(
+                "Label the design of every paper below.\n\n" + "\n\n".join(blocks),
+                _DESIGN_SCHEMA,
+                system=_DESIGN_SYSTEM,
+                model=model,
+                api_key=api_key,
+            )
         except Exception as exc:  # noqa: BLE001
             errors.append(exc)
             continue

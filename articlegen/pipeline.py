@@ -16,30 +16,56 @@ from __future__ import annotations
 import os
 import threading
 import time
+from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import Callable
 
 from . import jev as jev_mod
 from . import paperfetch
 from .llm import resolve_provider
-from .sources import (DATABASE_NAMES, DEFAULT_MAX_PAPERS, NAMED_SOURCE_LIMIT,
-                      NAMED_SOURCE_PER_QUERY, NAMED_SOURCE_SCAN,
-                      REFERENCED_CITED_LIMIT, REFERENCED_ID_LIMIT,
-                      REFERENCED_SEEDS, Paper, SearchFailure,
-                      _normalize_doi, fetch_full_text, filter_named_matches,
-                      full_text_excerpts, full_text_order, gather_evidence,
-                      merge_candidates,
-                      named_matches, named_references, openalex_citing_works,
-                      openalex_records, openalex_work, paper_design,
-                      resolve_pmcid)
-from .style import (SOURCED_RULES, check_style, errors as style_errors,
-                    format_report as format_style, revision_brief)
-from .verify import check_statistics, revision_brief as statistics_brief
 from .render import _au_date
-from .writer import (writer_omitted, label_designs, cite_target, clean_pico,
-                     clean_search_terms, curate_sources,
-                     is_briefing, plan_queries, revise_prose,
-                     revise_statistics, write_article, write_briefing)
+from .sources import (
+    DATABASE_NAMES,
+    DEFAULT_MAX_PAPERS,
+    NAMED_SOURCE_LIMIT,
+    NAMED_SOURCE_PER_QUERY,
+    NAMED_SOURCE_SCAN,
+    REFERENCED_ID_LIMIT,
+    REFERENCED_SEEDS,
+    Paper,
+    SearchFailure,
+    _normalize_doi,
+    fetch_full_text,
+    filter_named_matches,
+    full_text_excerpts,
+    full_text_order,
+    gather_evidence,
+    merge_candidates,
+    named_references,
+    openalex_citing_works,
+    openalex_records,
+    openalex_work,
+    paper_design,
+    resolve_pmcid,
+)
+from .style import SOURCED_RULES, check_style, revision_brief
+from .style import errors as style_errors
+from .style import format_report as format_style
+from .verify import check_statistics
+from .verify import revision_brief as statistics_brief
+from .writer import (
+    cite_target,
+    clean_pico,
+    clean_search_terms,
+    curate_sources,
+    is_briefing,
+    label_designs,
+    plan_queries,
+    revise_prose,
+    revise_statistics,
+    write_article,
+    write_briefing,
+    writer_omitted,
+)
 
 # A caller that wants progress reporting passes one of these; the default drops it.
 Logger = Callable[[str], None]
@@ -71,8 +97,7 @@ REFRESH_LIMIT = 10
 
 
 def _hosted() -> bool:
-    return os.environ.get("ARTICLEGEN_STATELESS", "").strip().lower() in (
-        "1", "true", "yes")
+    return os.environ.get("ARTICLEGEN_STATELESS", "").strip().lower() in ("1", "true", "yes")
 
 
 def _fulltext_prefetch_limit() -> int:
@@ -141,9 +166,16 @@ def _preflight_sources(topic: str, log: Logger) -> None:
 
     outcomes: list[dict] = []
     log("Checking the scholarly APIs are answering...")
-    papers = gather_evidence([topic], max_papers=1, per_query=1, topic=topic,
-                             log=_silent, outcomes=outcomes, patient=False,
-                             stop_when_any=True)
+    papers = gather_evidence(
+        [topic],
+        max_papers=1,
+        per_query=1,
+        topic=topic,
+        log=_silent,
+        outcomes=outcomes,
+        patient=False,
+        stop_when_any=True,
+    )
     failures = [o for o in outcomes if o["error"]]
     if outcomes and len(failures) == len(outcomes):
         reasons = "; ".join(sorted({f"{o['source']}: {o['error']}" for o in failures}))
@@ -178,20 +210,21 @@ def _read_subset_skew(papers: list[Paper], fetched: list[int]) -> str:
     if not read or not rest:
         return "read-subset skew: not comparable (nothing read, or everything was)"
 
-    def median(values: list[int]) -> str:
-        values = sorted(v for v in values if v is not None)
-        if not values:
+    def median(values: list[int | None]) -> str:
+        cleaned = sorted(v for v in values if v is not None)
+        if not cleaned:
             return "?"
-        mid = len(values) // 2
-        return str(values[mid] if len(values) % 2 else
-                   (values[mid - 1] + values[mid]) // 2)
+        mid = len(cleaned) // 2
+        return str(cleaned[mid] if len(cleaned) % 2 else (cleaned[mid - 1] + cleaned[mid]) // 2)
 
-    return (f"read-subset skew: read n={len(read)} "
-            f"median year {median([p.year for p in read])}, "
-            f"median citations {median([p.citation_count for p in read])}; "
-            f"abstract-only n={len(rest)} "
-            f"median year {median([p.year for p in rest])}, "
-            f"median citations {median([p.citation_count for p in rest])}")
+    return (
+        f"read-subset skew: read n={len(read)} "
+        f"median year {median([p.year for p in read])}, "
+        f"median citations {median([p.citation_count for p in read])}; "
+        f"abstract-only n={len(rest)} "
+        f"median year {median([p.year for p in rest])}, "
+        f"median citations {median([p.citation_count for p in rest])}"
+    )
 
 
 def _silent(message: str) -> None:
@@ -245,8 +278,7 @@ def _retrieve_full_texts(
                 dois.append(doi)
         if dois:
             paperfetch.preflight(log)
-            paperfetch.fetch_many_via_papers(
-                dois, timeout=_papers_get_timeout(), log=log)
+            paperfetch.fetch_many_via_papers(dois, timeout=_papers_get_timeout(), log=log)
     papers_timeout = _papers_get_timeout()
     for index in order:
         paper = papers[index - 1]
@@ -262,12 +294,11 @@ def _retrieve_full_texts(
         eligible += 1
         has_doi = bool(_normalize_doi(paper.doi))
 
-        def _fetch() -> str:
+        def _fetch(target: Paper = paper) -> str:
             try:
-                return fetch_full_text(
-                    paper, log=log, use_cache=use_cache, timeout=papers_timeout)
+                return fetch_full_text(target, log=log, use_cache=use_cache, timeout=papers_timeout)
             except TypeError:
-                return fetch_full_text(paper)
+                return fetch_full_text(target)
 
         text = ""
         if via_papers and has_doi:
@@ -362,13 +393,12 @@ class Draft:
         }
 
     @classmethod
-    def from_dict(cls, data: dict) -> "Draft":
+    def from_dict(cls, data: dict) -> Draft:
         """Rebuild a Draft from a manifest written by `to_dict`."""
         version = data.get("manifest_version", MANIFEST_VERSION)
         if version != MANIFEST_VERSION:
             raise ValueError(
-                f"manifest_version {version} is not supported "
-                f"(this build reads version {MANIFEST_VERSION})"
+                f"manifest_version {version} is not supported (this build reads version {MANIFEST_VERSION})"
             )
         curation = dict(data.get("curation") or {})
         if curation.get("relevance"):
@@ -387,8 +417,7 @@ class Draft:
     @property
     def cited_refs(self) -> set[int]:
         return {
-            r for r in self.article.get("references", [])
-            if isinstance(r, int) and 1 <= r <= len(self.papers)
+            r for r in self.article.get("references", []) if isinstance(r, int) and 1 <= r <= len(self.papers)
         }
 
     def paywalled_cited(self) -> list[Paper]:
@@ -396,8 +425,7 @@ class Draft:
         return [
             self.papers[i - 1]
             for i in sorted(self.cited_refs)
-            if self.papers[i - 1].full_text_not_oa
-            and _normalize_doi(self.papers[i - 1].doi)
+            if self.papers[i - 1].full_text_not_oa and _normalize_doi(self.papers[i - 1].doi)
         ]
 
     def summary(self) -> str:
@@ -496,9 +524,13 @@ def enforce_style(
 
         try:
             revised = revise_prose(
-                article, revision_brief(report), model=model, api_key=api_key,
+                article,
+                revision_brief(report),
+                model=model,
+                api_key=api_key,
                 papers=papers if needs_sources else None,
-                curation=curation, rewrite_whole=rewrite_whole,
+                curation=curation,
+                rewrite_whole=rewrite_whole,
             )
         except Exception as exc:
             log(f"  revision failed ({exc}); keeping the draft as it stands.")
@@ -507,22 +539,17 @@ def enforce_style(
         # Intactness is measured against the draft in hand, not the draft this
         # function was handed: after an accepted pass, that is the revision.
         if is_briefing(article):
-            intact = (
-                len(revised.get("references") or []) >= len(article.get("references") or [])
-                and len(revised.get("findings") or []) >= len(article.get("findings") or [])
-            )
+            intact = len(revised.get("references") or []) >= len(article.get("references") or []) and len(
+                revised.get("findings") or []
+            ) >= len(article.get("findings") or [])
         else:
-            intact = (
-                len(revised.get("references") or []) >= len(article.get("references") or [])
-                and len(revised.get("sections") or []) == len(article.get("sections") or [])
-            )
+            intact = len(revised.get("references") or []) >= len(article.get("references") or []) and len(
+                revised.get("sections") or []
+            ) == len(article.get("sections") or [])
         revised_report = check_style(revised, direct_sources=direct_sources)
         revised_problems = style_errors(revised_report)
         if not intact or len(revised_problems) >= len(problems):
-            reason = (
-                "revision dropped citations or sections" if not intact
-                else "revision did not improve"
-            )
+            reason = "revision dropped citations or sections" if not intact else "revision did not improve"
             log(f"  {reason}; keeping the draft as it stands.")
             break
 
@@ -571,23 +598,19 @@ def enforce_statistics(
             f"sources; revising (pass {attempt} of {MAX_STATISTIC_PASSES})..."
         )
         try:
-            revised = revise_statistics(
-                article, statistics_brief(verification), model=model, api_key=api_key
-            )
+            revised = revise_statistics(article, statistics_brief(verification), model=model, api_key=api_key)
         except Exception as exc:
             log(f"  revision failed ({exc}); keeping the draft as it stands.")
             break
 
         if is_briefing(article):
-            intact = (
-                len(revised.get("references") or []) >= len(article.get("references") or [])
-                and len(revised.get("findings") or []) >= len(article.get("findings") or [])
-            )
+            intact = len(revised.get("references") or []) >= len(article.get("references") or []) and len(
+                revised.get("findings") or []
+            ) >= len(article.get("findings") or [])
         else:
-            intact = (
-                len(revised.get("references") or []) >= len(article.get("references") or [])
-                and len(revised.get("sections") or []) == len(article.get("sections") or [])
-            )
+            intact = len(revised.get("references") or []) >= len(article.get("references") or []) and len(
+                revised.get("sections") or []
+            ) == len(article.get("sections") or [])
 
         revised_v = check_statistics(revised, papers)
         revised_flagged = len(revised_v.get("unverified") or []) + len(revised_v.get("misattributed") or [])
@@ -654,9 +677,13 @@ def _referenced_source_pass(
     seed_titles = [papers[i - 1].title for i in synthesis_indices]
     trial_title = papers[trial_idx - 1].title if trial_idx is not None else ""
     if seed_titles:
-        log(f"  citation follow-up: reading reference lists of {len(seed_titles)} "
-            "synthes" + ("es" if len(seed_titles) != 1 else "is") + ": "
-            + "; ".join(f"{t!r}" for t in seed_titles))
+        log(
+            f"  citation follow-up: reading reference lists of {len(seed_titles)} "
+            "synthes"
+            + ("es" if len(seed_titles) != 1 else "is")
+            + ": "
+            + "; ".join(f"{t!r}" for t in seed_titles)
+        )
     if trial_title:
         log(f"  citation follow-up: following citations of {trial_title!r}")
 
@@ -716,9 +743,11 @@ def _referenced_source_pass(
 
     old_len = len(papers)
     new_papers = merge_candidates(papers, candidates, limit=NAMED_SOURCE_LIMIT)
-    log(f"  citation follow-up: {len(ids)} referenced id(s) resolved to "
+    log(
+        f"  citation follow-up: {len(ids)} referenced id(s) resolved to "
         f"{len(referenced_records)} record(s), {len(citing_records)} citing record(s), "
-        f"{len(new_papers)} new after dedupe")
+        f"{len(new_papers)} new after dedupe"
+    )
 
     if new_papers:
         new_curation = curate_sources(topic, new_papers, model=model, api_key=api_key, pico=pico)
@@ -735,11 +764,15 @@ def _referenced_source_pass(
                 level: sum(1 for v in new_rel.values() if v == level)
                 for level in ("direct", "related", "tangential")
             }
-            log(f"  relevance (new records): {new_counts.get('direct', 0)} direct / "
-                f"{new_counts.get('related', 0)} related / {new_counts.get('tangential', 0)} tangential")
+            log(
+                f"  relevance (new records): {new_counts.get('direct', 0)} direct / "
+                f"{new_counts.get('related', 0)} related / {new_counts.get('tangential', 0)} tangential"
+            )
         else:
-            log("  WARNING: curation of referenced sources returned no usable labels. "
-                "The new records are unlabelled and will not be fetched in full text.")
+            log(
+                "  WARNING: curation of referenced sources returned no usable labels. "
+                "The new records are unlabelled and will not be fetched in full text."
+            )
 
     return {"seeds": seed_titles, "cited_seed": cited_seed, "added": len(new_papers)}
 
@@ -793,8 +826,10 @@ def _named_source_pass(
     if not requests:
         return {"queries": [], "added": 0}
 
-    log(f"Following up {len(requests)} paper(s) named in the top {len(scanned_indices)} abstract(s): "
-        + "; ".join(f"{q!r}" for q in requests))
+    log(
+        f"Following up {len(requests)} paper(s) named in the top {len(scanned_indices)} abstract(s): "
+        + "; ".join(f"{q!r}" for q in requests)
+    )
 
     extra_records = gather_evidence(
         requests,
@@ -811,11 +846,14 @@ def _named_source_pass(
     matched, dropped = filter_named_matches(extra_records, requests)
     old_len = len(papers)
     new_papers = merge_candidates(papers, matched, limit=NAMED_SOURCE_LIMIT)
-    log(f"  named-source pass: {len(requests)} requested, {len(extra_records)} records returned, "
-        f"{len(matched)} matched, {len(new_papers)} new after dedupe")
+    log(
+        f"  named-source pass: {len(requests)} requested, {len(extra_records)} records returned, "
+        f"{len(matched)} matched, {len(new_papers)} new after dedupe"
+    )
     if dropped:
-        log("    dropped as generic (matched most of what came back): "
-            + "; ".join(f"{q!r}" for q in dropped))
+        log(
+            "    dropped as generic (matched most of what came back): " + "; ".join(f"{q!r}" for q in dropped)
+        )
 
     if new_papers:
         new_curation = curate_sources(topic, new_papers, model=model, api_key=api_key, pico=pico)
@@ -832,11 +870,15 @@ def _named_source_pass(
                 level: sum(1 for v in new_rel.values() if v == level)
                 for level in ("direct", "related", "tangential")
             }
-            log(f"  relevance (new records): {new_counts.get('direct', 0)} direct / "
-                f"{new_counts.get('related', 0)} related / {new_counts.get('tangential', 0)} tangential")
+            log(
+                f"  relevance (new records): {new_counts.get('direct', 0)} direct / "
+                f"{new_counts.get('related', 0)} related / {new_counts.get('tangential', 0)} tangential"
+            )
         else:
-            log("  WARNING: curation of named sources returned no usable labels. "
-                "The new records are unlabelled and will not be fetched in full text.")
+            log(
+                "  WARNING: curation of named sources returned no usable labels. "
+                "The new records are unlabelled and will not be fetched in full text."
+            )
 
     return {"queries": requests, "added": len(new_papers)}
 
@@ -884,16 +926,24 @@ def generate_draft(
 
     supplied = clean_search_terms(search_terms)
     if supplied:
-        log(f"Using {len(supplied)} search term(s) from the idea card: "
-            + "; ".join(supplied) + " (the planner may add one more)")
+        log(
+            f"Using {len(supplied)} search term(s) from the idea card: "
+            + "; ".join(supplied)
+            + " (the planner may add one more)"
+        )
     card_pico = clean_pico(pico)
     if card_pico:
         log("Idea card names: " + ", ".join(card_pico))
     log(f"Planning search queries for: {topic}")
-    source_queries = {}
+    source_queries: dict[str, str] = {}
     queries, core_entity = plan_queries(
-        topic, model=model, api_key=api_key, search_terms=supplied,
-        pico=card_pico, log=log, source_queries=source_queries,
+        topic,
+        model=model,
+        api_key=api_key,
+        search_terms=supplied,
+        pico=card_pico,
+        log=log,
+        source_queries=source_queries,
     )
     log("Queries: " + "; ".join(queries) + (f"  (core: {core_entity})" if core_entity else ""))
 
@@ -902,12 +952,17 @@ def generate_draft(
     exhausted: set[str] = set()
     # Hosted has no Semantic Scholar key; the 30s patient wait never recovers
     # it from Render's shared IP and spends a third of the proxy window.
-    hosted = os.environ.get("ARTICLEGEN_STATELESS", "").strip().lower() in (
-        "1", "true", "yes")
+    hosted = os.environ.get("ARTICLEGEN_STATELESS", "").strip().lower() in ("1", "true", "yes")
     papers = gather_evidence(
-        queries, max_papers=max_papers, topic=topic, core_entity=core_entity,
-        log=log, outcomes=outcomes, exhausted=exhausted,
-        patient=not hosted, pubmed_query=source_queries.get("pubmed", ""),
+        queries,
+        max_papers=max_papers,
+        topic=topic,
+        core_entity=core_entity,
+        log=log,
+        outcomes=outcomes,
+        exhausted=exhausted,
+        patient=not hosted,
+        pubmed_query=source_queries.get("pubmed", ""),
     )
     if not papers:
         failures = [o for o in outcomes if o["error"]]
@@ -933,8 +988,7 @@ def generate_draft(
     if jev_on:
         reason = jev_mod.unavailable_reason()
         if reason:
-            log(f"Jev ({', '.join(sorted(jev_on))}) was requested but {reason}; "
-                "running without it.")
+            log(f"Jev ({', '.join(sorted(jev_on))}) was requested but {reason}; running without it.")
             jev_on = frozenset()
         else:
             log(f"Jev ({', '.join(sorted(jev_on))}): judging {len(papers)} candidate records...")
@@ -945,16 +999,19 @@ def generate_draft(
     n_prescreened = 0
     if "prescreen" in jev_on and judgments:
         curation, n_prescreened = jev_mod.prescreen_curate(
-            papers, judgments,
-            lambda subset: curate_sources(topic, subset, model=curator, api_key=api_key,
-                                          pico=card_pico),
-            log)
+            papers,
+            judgments,
+            lambda subset: curate_sources(topic, subset, model=curator, api_key=api_key, pico=card_pico),
+            log,
+        )
     else:
         curation = curate_sources(topic, papers, model=curator, api_key=api_key, pico=card_pico)
     counts = curation.get("counts") or {}
     if counts:
-        log(f"  relevance: {counts.get('direct', 0)} direct / "
-            f"{counts.get('related', 0)} related / {counts.get('tangential', 0)} tangential")
+        log(
+            f"  relevance: {counts.get('direct', 0)} direct / "
+            f"{counts.get('related', 0)} related / {counts.get('tangential', 0)} tangential"
+        )
     # `curate_sources` degrades to an empty result on any failure, so a curation
     # that returned nothing looks exactly like one that labelled every source
     # tangential: "0 direct / 0 related / 0 tangential", logged and passed over.
@@ -964,10 +1021,12 @@ def generate_draft(
     # reports. Stop the run here: an unlabelled pool means the gate that prevents
     # topic drift is off, and the failure is invisible on the finished page (#168).
     if papers and not curation.get("relevance"):
-        log("  WARNING: curation returned no usable labels for any of the "
+        log(
+            "  WARNING: curation returned no usable labels for any of the "
             f"{len(papers)} sources. The relevance gate is not protecting this "
             "draft from topic drift, and no full text will be fetched. "
-            "Re-run, or draft on a different provider.")
+            "Re-run, or draft on a different provider."
+        )
         reason = curation.get("error") or "no reason was reported"
         raise CurationFailed(
             f"Source relevance labelling failed ({reason}), so the run stopped "
@@ -983,8 +1042,15 @@ def generate_draft(
     # named-source pass so a paper found here can also be scanned for names, and
     # before the full-text loop so it can be deep-read.
     referenced = _referenced_source_pass(
-        topic, papers, curation, exhausted, model=curator, api_key=api_key,
-        log=log, core_entity=core_entity, pico=card_pico,
+        topic,
+        papers,
+        curation,
+        exhausted,
+        model=curator,
+        api_key=api_key,
+        log=log,
+        core_entity=core_entity,
+        pico=card_pico,
     )
 
     # Named-source pass (issue #165): look up landmark papers/trials named in
@@ -992,8 +1058,16 @@ def generate_draft(
     # new records. Runs BEFORE the full-text loop so new landmark papers can be
     # deep-read.
     named = _named_source_pass(
-        topic, papers, curation, exhausted, model=curator, api_key=api_key, log=log,
-        outcomes=outcomes, core_entity=core_entity, pico=card_pico,
+        topic,
+        papers,
+        curation,
+        exhausted,
+        model=curator,
+        api_key=api_key,
+        log=log,
+        outcomes=outcomes,
+        core_entity=core_entity,
+        pico=card_pico,
     )
 
     # Full-text grounding used to run *before* the writer chose citations, so
@@ -1021,8 +1095,10 @@ def generate_draft(
         hidden = jev_mod.hidden_related(curation.get("relevance") or {}, judgments)
         if hidden:
             curation["hidden"] = hidden
-            log(f"  Jev trim: {len(hidden)} related record(s) with no results on the "
-                "question are kept out of the writer's prompt.")
+            log(
+                f"  Jev trim: {len(hidden)} related record(s) with no results on the "
+                "question are kept out of the writer's prompt."
+            )
 
     # Study designs, from the abstract, for every source the writer will see:
     # they feed its "Design" line, Table 1 and Fig. 1. The metadata regex is
@@ -1036,8 +1112,10 @@ def generate_draft(
             try:
                 designs = label_designs(papers, shown, model=curator, api_key=api_key)
             except Exception as exc:  # noqa: BLE001 - the regex is a working fallback
-                log(f"  design labelling failed ({type(exc).__name__}: {str(exc)[:120]}); "
-                    "using index metadata.")
+                log(
+                    f"  design labelling failed ({type(exc).__name__}: {str(exc)[:120]}); "
+                    "using index metadata."
+                )
                 designs = {}
             for i, design in designs.items():
                 papers[i - 1].design_label = design
@@ -1046,17 +1124,20 @@ def generate_draft(
 
     _n_direct = ((curation or {}).get("counts") or {}).get("direct")
     _shown = len(papers) - len(writer_omitted(curation, papers))
-    log(f"  cite ceiling: {cite_target(_n_direct, _shown)} "
-        f"({_n_direct if _n_direct is not None else 'unlabelled'} direct of {_shown} shown)")
+    log(
+        f"  cite ceiling: {cite_target(_n_direct, _shown)} "
+        f"({_n_direct if _n_direct is not None else 'unlabelled'} direct of {_shown} shown)"
+    )
 
     planning_model = model
     model = writer_model or model
     compose = write_article if long else write_briefing
-    log("Writing the review (this can take a few minutes)..." if long
-        else "Writing the briefing (this can take a few minutes)...")
-    article = compose(
-        topic, papers, model=model, style_note=style_note, curation=curation, api_key=api_key
+    log(
+        "Writing the review (this can take a few minutes)..."
+        if long
+        else "Writing the briefing (this can take a few minutes)..."
     )
+    article = compose(topic, papers, model=model, style_note=style_note, curation=curation, api_key=api_key)
 
     relevance = curation.get("relevance") or {}
     cited_set = set(_cited_indices(article, len(papers)))
@@ -1066,8 +1147,9 @@ def generate_draft(
     order = [i for i in full_text_order(papers, relevance) if i in cited_set]
 
     log("Fetching open-access full texts of cited sources...")
-    fetched, eligible, no_open_access, fetch_failed, requests_spent, stopped = (
-        _retrieve_full_texts(papers, order, log))
+    fetched, eligible, no_open_access, fetch_failed, requests_spent, stopped = _retrieve_full_texts(
+        papers, order, log
+    )
 
     n_papers_via = sum(1 for i in fetched if papers[i - 1].full_text_via == "papers")
     n_epmc_via = sum(1 for i in fetched if papers[i - 1].full_text_via == "europe_pmc")
@@ -1077,16 +1159,22 @@ def generate_draft(
     elif n_papers_via > 0:
         breakdown = f" ({n_papers_via} via papers)"
 
-    log(f"  full text retrieved for {len(fetched)} cited source(s)"
+    log(
+        f"  full text retrieved for {len(fetched)} cited source(s)"
         + (f": {fetched}" if fetched else " (none)")
-        + f" in {requests_spent} request(s){breakdown}")
-    log(f"  stopped because: {stopped}. Of {eligible} eligible cited source(s), "
+        + f" in {requests_spent} request(s){breakdown}"
+    )
+    log(
+        f"  stopped because: {stopped}. Of {eligible} eligible cited source(s), "
         f"{no_open_access} had no open-access copy and {fetch_failed} were "
-        "open access but returned no text.")
+        "open access but returned no text."
+    )
     if stopped.startswith("request cap"):
-        log(f"  NOTE: the cap bound before the target. Raising "
-            f"MAX_FULLTEXT_REQUESTS would find more, at more requests against "
-            "the shared Europe PMC quota.")
+        log(
+            "  NOTE: the cap bound before the target. Raising "
+            "MAX_FULLTEXT_REQUESTS would find more, at more requests against "
+            "the shared Europe PMC quota."
+        )
     log("  " + _read_subset_skew(papers, fetched))
     _log_paywalled_cited(papers, cited_set, log)
 
@@ -1100,8 +1188,12 @@ def generate_draft(
         log("Rewriting with cited full text...")
         try:
             article = compose(
-                topic, papers, model=model, style_note=style_note,
-                curation=curation, api_key=api_key,
+                topic,
+                papers,
+                model=model,
+                style_note=style_note,
+                curation=curation,
+                api_key=api_key,
             )
         except Exception as exc:
             log(f"  rewrite failed ({exc}); keeping the abstract-only draft")
@@ -1121,7 +1213,11 @@ def generate_draft(
         article, model=model, api_key=api_key, log=log, papers=papers, curation=curation
     )
     article, verification, style_report = enforce_statistics(
-        article, papers, model=model, api_key=api_key, log=log,
+        article,
+        papers,
+        model=model,
+        api_key=api_key,
+        log=log,
         style_report=style_report,
         direct_sources=((curation or {}).get("counts") or {}).get("direct"),
     )
@@ -1234,8 +1330,9 @@ def rerun_draft(
 
     compose = write_article if long else write_briefing
     log("Fetching open-access full texts of cited sources...")
-    fetched, eligible, no_open_access, fetch_failed, requests_spent, stopped = (
-        _retrieve_full_texts(papers, order, log, use_cache=False))
+    fetched, eligible, no_open_access, fetch_failed, requests_spent, stopped = _retrieve_full_texts(
+        papers, order, log, use_cache=False
+    )
 
     n_papers_via = sum(1 for i in fetched if papers[i - 1].full_text_via == "papers")
     n_epmc_via = sum(1 for i in fetched if papers[i - 1].full_text_via == "europe_pmc")
@@ -1245,12 +1342,16 @@ def rerun_draft(
     elif n_papers_via > 0:
         breakdown = f" ({n_papers_via} via papers)"
 
-    log(f"  full text retrieved for {len(fetched)} cited source(s)"
+    log(
+        f"  full text retrieved for {len(fetched)} cited source(s)"
         + (f": {fetched}" if fetched else " (none)")
-        + f" in {requests_spent} request(s){breakdown}")
-    log(f"  stopped because: {stopped}. Of {eligible} eligible cited source(s), "
+        + f" in {requests_spent} request(s){breakdown}"
+    )
+    log(
+        f"  stopped because: {stopped}. Of {eligible} eligible cited source(s), "
         f"{no_open_access} had no open-access copy and {fetch_failed} were "
-        "open access but returned no text.")
+        "open access but returned no text."
+    )
     log("  " + _read_subset_skew(papers, fetched))
     _log_paywalled_cited(papers, cited_set, log)
 
@@ -1259,8 +1360,12 @@ def rerun_draft(
         log("Rewriting with cited full text...")
         try:
             article = compose(
-                topic, papers, model=model, style_note="",
-                curation=curation, api_key=api_key,
+                topic,
+                papers,
+                model=model,
+                style_note="",
+                curation=curation,
+                api_key=api_key,
             )
         except Exception as exc:
             log(f"  rewrite failed ({exc}); keeping the first-run draft")
@@ -1275,7 +1380,11 @@ def rerun_draft(
         article, model=model, api_key=api_key, log=log, papers=papers, curation=curation
     )
     article, verification, style_report = enforce_statistics(
-        article, papers, model=model, api_key=api_key, log=log,
+        article,
+        papers,
+        model=model,
+        api_key=api_key,
+        log=log,
         style_report=style_report,
         direct_sources=((curation or {}).get("counts") or {}).get("direct"),
     )
@@ -1305,12 +1414,12 @@ class RefreshReport:
     AND there was something new to rewrite with."""
 
     topic: str
-    date: str                      # the manifest's run date, verbatim
+    date: str  # the manifest's run date, verbatim
     queries: list[str]
-    screened: int                  # new records after dedupe (labelled)
+    screened: int  # new records after dedupe (labelled)
     new_direct: list[Paper] = field(default_factory=list)
     new_related: list[Paper] = field(default_factory=list)
-    curation_error: str = ""       # non-empty when labelling came back empty
+    curation_error: str = ""  # non-empty when labelling came back empty
     draft: Draft | None = None
 
     def summary(self) -> str:
@@ -1352,8 +1461,12 @@ def refresh_draft(
 
     outcomes: list[dict] = []
     records = gather_evidence(
-        queries, max_papers=max_papers, topic=draft.topic,
-        core_entity=core_entity, log=log, outcomes=outcomes,
+        queries,
+        max_papers=max_papers,
+        topic=draft.topic,
+        core_entity=core_entity,
+        log=log,
+        outcomes=outcomes,
         pubmed_query=draft.provenance.get("pubmed_query", ""),
     )
     if not records:
@@ -1366,39 +1479,52 @@ def refresh_draft(
                 sources_failed=True,
             )
 
-    pool = list(draft.papers)          # copy the list: never append to the manifest's
+    pool = list(draft.papers)  # copy the list: never append to the manifest's
     new_papers = merge_candidates(pool, records, limit=REFRESH_LIMIT)
 
     if not new_papers:
-        log(f"  nothing new since {manifest_date} ({len(records)} record(s) "
-            "returned, all already screened)")
+        log(f"  nothing new since {manifest_date} ({len(records)} record(s) returned, all already screened)")
         return RefreshReport(
-            topic=draft.topic, date=manifest_date, queries=queries, screened=0,
+            topic=draft.topic,
+            date=manifest_date,
+            queries=queries,
+            screened=0,
         )
 
     new_curation = curate_sources(draft.topic, new_papers, model=model, api_key=api_key)
     new_rel = new_curation.get("relevance") or {}
     if not new_rel:
         reason = new_curation.get("error") or "no reason was reported"
-        log(f"  WARNING: curation of the new records failed ({reason}); "
-            "reporting nothing as new since labelling could not run.")
+        log(
+            f"  WARNING: curation of the new records failed ({reason}); "
+            "reporting nothing as new since labelling could not run."
+        )
         return RefreshReport(
-            topic=draft.topic, date=manifest_date, queries=queries,
-            screened=len(new_papers), curation_error=reason,
+            topic=draft.topic,
+            date=manifest_date,
+            queries=queries,
+            screened=len(new_papers),
+            curation_error=reason,
         )
 
     new_direct = [new_papers[i - 1] for i, label in sorted(new_rel.items()) if label == "direct"]
     new_related = [new_papers[i - 1] for i, label in sorted(new_rel.items()) if label == "related"]
-    log(f"  relevance (new records): {len(new_direct)} direct / "
+    log(
+        f"  relevance (new records): {len(new_direct)} direct / "
         f"{len(new_related)} related / "
-        f"{sum(1 for v in new_rel.values() if v == 'tangential')} tangential")
+        f"{sum(1 for v in new_rel.values() if v == 'tangential')} tangential"
+    )
 
     if not rewrite or not new_direct:
         if rewrite and not new_direct:
             log("  --rewrite: no new direct record, so the briefing is unchanged")
         return RefreshReport(
-            topic=draft.topic, date=manifest_date, queries=queries,
-            screened=len(new_papers), new_direct=new_direct, new_related=new_related,
+            topic=draft.topic,
+            date=manifest_date,
+            queries=queries,
+            screened=len(new_papers),
+            new_direct=new_direct,
+            new_related=new_related,
         )
 
     # Rewrite path: at least one new direct record, and the operator asked for it.
@@ -1415,18 +1541,27 @@ def refresh_draft(
     }
 
     compose = write_article if long else write_briefing
-    log("Writing the review (this can take a few minutes)..." if long
-        else "Writing the briefing (this can take a few minutes)...")
+    log(
+        "Writing the review (this can take a few minutes)..."
+        if long
+        else "Writing the briefing (this can take a few minutes)..."
+    )
     article = compose(
-        draft.topic, papers, model=model, style_note="", curation=curation, api_key=api_key,
+        draft.topic,
+        papers,
+        model=model,
+        style_note="",
+        curation=curation,
+        api_key=api_key,
     )
 
     cited_set = set(_cited_indices(article, len(papers)))
     order = [i for i in full_text_order(papers, relevance) if i in cited_set]
 
     log("Fetching open-access full texts of cited sources...")
-    fetched, eligible, no_open_access, fetch_failed, requests_spent, stopped = (
-        _retrieve_full_texts(papers, order, log))
+    fetched, eligible, no_open_access, fetch_failed, requests_spent, stopped = _retrieve_full_texts(
+        papers, order, log
+    )
 
     n_papers_via = sum(1 for i in fetched if papers[i - 1].full_text_via == "papers")
     n_epmc_via = sum(1 for i in fetched if papers[i - 1].full_text_via == "europe_pmc")
@@ -1436,12 +1571,16 @@ def refresh_draft(
     elif n_papers_via > 0:
         breakdown = f" ({n_papers_via} via papers)"
 
-    log(f"  full text retrieved for {len(fetched)} cited source(s)"
+    log(
+        f"  full text retrieved for {len(fetched)} cited source(s)"
         + (f": {fetched}" if fetched else " (none)")
-        + f" in {requests_spent} request(s){breakdown}")
-    log(f"  stopped because: {stopped}. Of {eligible} eligible cited source(s), "
+        + f" in {requests_spent} request(s){breakdown}"
+    )
+    log(
+        f"  stopped because: {stopped}. Of {eligible} eligible cited source(s), "
         f"{no_open_access} had no open-access copy and {fetch_failed} were "
-        "open access but returned no text.")
+        "open access but returned no text."
+    )
     log("  " + _read_subset_skew(papers, fetched))
     _log_paywalled_cited(papers, cited_set, log)
 
@@ -1449,8 +1588,12 @@ def refresh_draft(
         log("Rewriting with cited full text...")
         try:
             article = compose(
-                draft.topic, papers, model=model, style_note="",
-                curation=curation, api_key=api_key,
+                draft.topic,
+                papers,
+                model=model,
+                style_note="",
+                curation=curation,
+                api_key=api_key,
             )
         except Exception as exc:
             log(f"  rewrite failed ({exc}); keeping the abstract-only draft")
@@ -1465,7 +1608,11 @@ def refresh_draft(
         article, model=model, api_key=api_key, log=log, papers=papers, curation=curation
     )
     article, verification, style_report = enforce_statistics(
-        article, papers, model=model, api_key=api_key, log=log,
+        article,
+        papers,
+        model=model,
+        api_key=api_key,
+        log=log,
         style_report=style_report,
         direct_sources=((curation or {}).get("counts") or {}).get("direct"),
     )
@@ -1473,11 +1620,13 @@ def refresh_draft(
     provenance = dict(draft.provenance)
     provenance["date"] = _au_date()
     provenance["queries"] = queries
-    provenance["full_text_sources"] = sorted(
-        i for i, p in enumerate(papers, start=1) if p.full_text)
+    provenance["full_text_sources"] = sorted(i for i, p in enumerate(papers, start=1) if p.full_text)
     provenance["full_text_via"] = {"papers": n_papers_via, "europe_pmc": n_epmc_via}
     provenance["refreshed_from"] = {
-        "date": manifest_date, "added": len(new_papers), "direct": len(new_direct)}
+        "date": manifest_date,
+        "added": len(new_papers),
+        "direct": len(new_direct),
+    }
     if model is not None or api_key is not None:
         provenance["model"] = resolve_provider(model, api_key)[1]
 
@@ -1493,7 +1642,11 @@ def refresh_draft(
     )
 
     return RefreshReport(
-        topic=draft.topic, date=manifest_date, queries=queries,
-        screened=len(new_papers), new_direct=new_direct, new_related=new_related,
+        topic=draft.topic,
+        date=manifest_date,
+        queries=queries,
+        screened=len(new_papers),
+        new_direct=new_direct,
+        new_related=new_related,
         draft=new_draft,
     )

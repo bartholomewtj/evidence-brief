@@ -18,8 +18,9 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from articlegen.render import _is_corporate_author, render_article, render_markdown  # noqa: E402
-from articlegen.style import check_style, errors as style_errors  # noqa: E402
 from articlegen.sources import Paper  # noqa: E402
+from articlegen.style import check_style  # noqa: E402
+from articlegen.style import errors as style_errors
 
 FAILURES: list[str] = []
 
@@ -28,98 +29,115 @@ FAILURES: list[str] = []
 # the conventions, as predicates over the rendered page
 # --------------------------------------------------------------------------
 
+
 def _has_all(html: str, *needles: str) -> bool:
     return all(n in html for n in needles)
 
 
 CONVENTIONS = [
-    ("article-type label in the masthead",
-     lambda h, a: "Evidence Review" in h),
-    ("title is not a question or clickbait",
-     lambda h, a: not a["title"].rstrip().endswith("?")),
-    ("abstract is one unstructured paragraph",
-     lambda h, a: 'class="run-in-head">Abstract' in h
-     and h.count('<div class="abstract">') == 1),
-    ("abstract carries no citation markers",
-     lambda h, a: not re.search(r"\[\d", a.get("abstract", ""))),
-    ("index terms are printed",
-     lambda h, a: 'class="keywords"' in h or not a.get("keywords")),
+    ("article-type label in the masthead", lambda h, a: "Evidence Review" in h),
+    ("title is not a question or clickbait", lambda h, a: not a["title"].rstrip().endswith("?")),
+    (
+        "abstract is one unstructured paragraph",
+        lambda h, a: 'class="run-in-head">Abstract' in h and h.count('<div class="abstract">') == 1,
+    ),
+    ("abstract carries no citation markers", lambda h, a: not re.search(r"\[\d", a.get("abstract", ""))),
+    ("index terms are printed", lambda h, a: 'class="keywords"' in h or not a.get("keywords")),
     # Key points close the body as the bridge from evidence to verdict: after
     # the Introduction, immediately before the concluding section.
-    ("key points box sits before the conclusions",
-     lambda h, a: h.index("<h2>Introduction") < h.index("Key points") < h.index("<h2>Conclusions")),
+    (
+        "key points box sits before the conclusions",
+        lambda h, a: h.index("<h2>Introduction") < h.index("Key points") < h.index("<h2>Conclusions"),
+    ),
     # Table 1 is reference apparatus and must not interrupt the prose: it lives
     # in the back matter, after Methods.
-    ("Table 1 sits in the back matter",
-     lambda h, a: 'id="table-1"' not in h or h.index('id="table-1"') > h.index("<h2>Methods")),
+    (
+        "Table 1 sits in the back matter",
+        lambda h, a: 'id="table-1"' not in h or h.index('id="table-1"') > h.index("<h2>Methods"),
+    ),
     # The featured-study box reports the study, not the editor: no "why this
     # study" line, and a Limitations line completing method -> results -> caveat.
-    ("Box 1 carries no editorial justification",
-     lambda h, a: "box-why" not in h),
+    ("Box 1 carries no editorial justification", lambda h, a: "box-why" not in h),
     # ...but it must disclaim the appraisal it looks like it is making. The
     # source is picked on topic fit alone; "Key study" claimed a judgement
     # nothing in the pipeline performs (#102).
-    ("Box 1 claims relevance, not quality",
-     lambda h, a: "Key study" not in h
-     and ("box-1" not in h or "no quality appraisal was performed" in h)),
-    ("first section is the Introduction",
-     lambda h, a: a["sections"][0]["heading"] == "Introduction"),
-    ("last section is the Conclusions",
-     lambda h, a: a["sections"][-1]["heading"].startswith("Conclusions")),
-    ("citations are superscript, not bracketed",
-     lambda h, a: '<sup class="cite">' in h and not re.search(r">\[\d+\]<", h)),
-    ("citations sit after the punctuation",
-     lambda h, a: not re.search(r'<sup class="cite">[^<]*(?:<[^>]+>[^<]*)*</sup>\s*\.', h)),
-    ("every inline marker resolves to a reference",
-     lambda h, a: _markers_resolve(h)),
-    ("references are numbered and titled",
-     lambda h, a: '<section class="refs">' in h and 'id="ref-1"' in h),
+    (
+        "Box 1 claims relevance, not quality",
+        lambda h, a: "Key study" not in h and ("box-1" not in h or "no quality appraisal was performed" in h),
+    ),
+    ("first section is the Introduction", lambda h, a: a["sections"][0]["heading"] == "Introduction"),
+    ("last section is the Conclusions", lambda h, a: a["sections"][-1]["heading"].startswith("Conclusions")),
+    (
+        "citations are superscript, not bracketed",
+        lambda h, a: '<sup class="cite">' in h and not re.search(r">\[\d+\]<", h),
+    ),
+    (
+        "citations sit after the punctuation",
+        lambda h, a: not re.search(r'<sup class="cite">[^<]*(?:<[^>]+>[^<]*)*</sup>\s*\.', h),
+    ),
+    ("every inline marker resolves to a reference", lambda h, a: _markers_resolve(h)),
+    ("references are numbered and titled", lambda h, a: '<section class="refs">' in h and 'id="ref-1"' in h),
     # Records with no authorship data at all exist in OpenAlex; "Unknown authors" is
     # the honest rendering, so it satisfies the convention too. Corporate and
     # consortium names ("GBD 2019 Collaborators") pass through whole — inventing
     # initials from an organisation is the defect issue #62 fixed.
-    ("reference authors are in surname-initial form",
-     lambda h, a: all(
-         re.match(r"[^<]+, [A-Z]\.", author) or author == "Unknown authors."
-         or _is_corporate_author(author.rstrip("."))
-         for author in re.findall(r'class="ref-authors">([^<]+)<', h)
-     )),
-    ("Methods reports the search strategy",
-     lambda h, a: _has_all(h, "Methods", "Search strategy.", "OpenAlex")),
+    (
+        "reference authors are in surname-initial form",
+        lambda h, a: all(
+            re.match(r"[^<]+, [A-Z]\.", author)
+            or author == "Unknown authors."
+            or _is_corporate_author(author.rstrip("."))
+            for author in re.findall(r'class="ref-authors">([^<]+)<', h)
+        ),
+    ),
+    (
+        "Methods reports the search strategy",
+        lambda h, a: _has_all(h, "Methods", "Search strategy.", "OpenAlex"),
+    ),
     # Methods must state how deeply sources were read — either the abstracts-only
     # sentence, or the full-text one naming Europe PMC. Never neither.
-    ("Methods states how deeply the sources were read",
-     lambda h, a: "full texts were not retrieved" in h or "read alongside them" in h),
+    (
+        "Methods states how deeply the sources were read",
+        lambda h, a: "full texts were not retrieved" in h or "read alongside them" in h,
+    ),
     # When Methods claims full texts were read, Table 1 must show which sources
     # they were — the claim is per-source and the table is where it is kept.
-    ("full-text claims are itemised in Table 1",
-     lambda h, a: "read alongside them" not in h or "<th>Read</th>" in h),
-    ("evidence assessment carries a Limitations paragraph",
-     lambda h, a: _has_all(h, "Evidence assessment", "Limitations.")),
-    ("back matter is complete",
-     lambda h, a: _has_all(h, "Data availability", "Competing interests",
-                           "Author contributions", "Peer review")),
-    ("no magazine furniture",
-     lambda h, a: not _has_all(h, "kicker") and "pull" not in h
-     and "standfirst" not in h and "opener" not in h),
-    ("no emoji warnings",
-     lambda h, a: not any(c in h for c in "⚠🔬📊✅❌")),
-    ("no fabricated journal apparatus",
-     lambda h, a: not re.search(r"\b(Volume|Issue|Received|Accepted|ORCID)\b", h)),
-    ("page is self-contained",
-     lambda h, a: "http-equiv" not in h and not re.search(r'src="https?://', h)),
+    (
+        "full-text claims are itemised in Table 1",
+        lambda h, a: "read alongside them" not in h or "<th>Read</th>" in h,
+    ),
+    (
+        "evidence assessment carries a Limitations paragraph",
+        lambda h, a: _has_all(h, "Evidence assessment", "Limitations."),
+    ),
+    (
+        "back matter is complete",
+        lambda h, a: _has_all(
+            h, "Data availability", "Competing interests", "Author contributions", "Peer review"
+        ),
+    ),
+    (
+        "no magazine furniture",
+        lambda h, a: (
+            not _has_all(h, "kicker") and "pull" not in h and "standfirst" not in h and "opener" not in h
+        ),
+    ),
+    ("no emoji warnings", lambda h, a: not any(c in h for c in "⚠🔬📊✅❌")),
+    (
+        "no fabricated journal apparatus",
+        lambda h, a: not re.search(r"\b(Volume|Issue|Received|Accepted|ORCID)\b", h),
+    ),
+    ("page is self-contained", lambda h, a: "http-equiv" not in h and not re.search(r'src="https?://', h)),
     # Table 1 carries no citation counts (issue #171) and reports inferred study design.
-    ("Table 1 carries no citation count",
-     lambda h, a: "<th>Cited by</th>" not in h),
-    ("Table 1 reports study design",
-     lambda h, a: "<th>Design</th>" in h),
-    ("Table 1 never leaves Design empty",
-     lambda h, a: "Table 1 |" not in h or "<td></td>" not in h),
-    ("Fig. 1 names the axis it actually plotted",
-     lambda h, a: "Fig. 1 |" not in h or ("Study design" in h) != ("Year of publication" in h)),
+    ("Table 1 carries no citation count", lambda h, a: "<th>Cited by</th>" not in h),
+    ("Table 1 reports study design", lambda h, a: "<th>Design</th>" in h),
+    ("Table 1 never leaves Design empty", lambda h, a: "Table 1 |" not in h or "<td></td>" not in h),
+    (
+        "Fig. 1 names the axis it actually plotted",
+        lambda h, a: "Fig. 1 |" not in h or ("Study design" in h) != ("Year of publication" in h),
+    ),
     # The prose conventions, delegated to the same checker the draft pipeline runs.
-    ("prose passes the journal style check",
-     lambda h, a: not style_errors(check_style(a))),
+    ("prose passes the journal style check", lambda h, a: not style_errors(check_style(a))),
 ]
 
 
@@ -134,6 +152,7 @@ def _markers_resolve(html: str) -> bool:
 # fixtures — the shapes a live run actually produces
 # --------------------------------------------------------------------------
 
+
 def _article(title, sections, **overrides):
     base = {
         "title": title,
@@ -142,9 +161,13 @@ def _article(title, sections, **overrides):
         "evidence_note": "The direct evidence is thin.",
         # `why` rides along deliberately: legacy drafts carry it and the
         # renderer must ignore it rather than print an editorial line.
-        "featured_study": {"source_index": 1, "why": "Most relevant.",
-                           "method": "Cohort study.", "results": "A positive association.",
-                           "limitations": "Observational; no causal claim is supported."},
+        "featured_study": {
+            "source_index": 1,
+            "why": "Most relevant.",
+            "method": "Cohort study.",
+            "results": "A positive association.",
+            "limitations": "Observational; no causal claim is supported.",
+        },
         "sections": sections,
         "key_points": ["First point [1].", "Second point [2]."],
         "glossary": [{"term": "Term", "definition": "A definition."}],
@@ -264,52 +287,82 @@ def fixtures():
     }
 
     # 1. The happy path.
-    yield ("demo sample", demo.SAMPLE_ARTICLE, demo.SAMPLE_PAPERS, demo.SAMPLE_CURATION,
-           None, demo.SAMPLE_PROVENANCE, "the functions of sleep in the brain")
+    yield (
+        "demo sample",
+        demo.SAMPLE_ARTICLE,
+        demo.SAMPLE_PAPERS,
+        demo.SAMPLE_CURATION,
+        None,
+        demo.SAMPLE_PROVENANCE,
+        "the functions of sleep in the brain",
+    )
 
     # 2. Nothing directly on topic — the extrapolation path.
     papers = _papers(4)
-    yield ("no direct sources",
-           _article("Gravity batteries for grid storage", _SECTIONS),
-           papers,
-           {"relevance": {1: "related", 2: "related", 3: "tangential", 4: "tangential"},
+    yield (
+        "no direct sources",
+        _article("Gravity batteries for grid storage", _SECTIONS),
+        papers,
+        {
+            "relevance": {1: "related", 2: "related", 3: "tangential", 4: "tangential"},
             "most_relevant_index": 1,
-            "counts": {"direct": 0, "related": 2, "tangential": 2}},
-           {"unverified": ["0.42"], "total": 3}, provenance, "gravity batteries")
+            "counts": {"direct": 0, "related": 2, "tangential": 2},
+        },
+        {"unverified": ["0.42"], "total": 3},
+        provenance,
+        "gravity batteries",
+    )
 
     # 3. Sparse metadata: no years, no venues, no DOIs — Fig. 1 must bow out cleanly.
     bare = [Paper(title=f"Untitled {i}", abstract="a", authors=[]) for i in range(1, 4)]
-    yield ("sparse source metadata",
-           _article("A topic with poorly indexed sources", _SECTIONS),
-           bare,
-           {"relevance": {1: "direct", 2: "related", 3: "tangential"},
-            "most_relevant_index": 1, "counts": {"direct": 1, "related": 1, "tangential": 1}},
-           None, provenance, "poorly indexed topic")
+    yield (
+        "sparse source metadata",
+        _article("A topic with poorly indexed sources", _SECTIONS),
+        bare,
+        {
+            "relevance": {1: "direct", 2: "related", 3: "tangential"},
+            "most_relevant_index": 1,
+            "counts": {"direct": 1, "related": 1, "tangential": 1},
+        },
+        None,
+        provenance,
+        "poorly indexed topic",
+    )
 
     # 4. Forty years of sources — Fig. 1 must switch to 5-year bins.
     wide_years = [1984, 1989, 1993, 1997, 2001, 2004, 2008, 2011, 2015, 2018, 2021, 2024]
     wide = _papers(12, years=wide_years)
-    yield ("wide year range",
-           _article("A long-running literature",
-                    # Conclusions must stay last, so the extra section goes before it.
-                    _SECTIONS[:-1] + [_EARLIER_COHORTS] + _SECTIONS[-1:],
-                    references=list(range(1, 13)),
-                    # Each key point names the study it rests on, and each of those
-                    # studies is discussed on its own in the body. Placeholder
-                    # bullets citing sources the article never discusses is exactly
-                    # what `bundled-citations` exists to catch, so a fixture must
-                    # not model that.
-                    key_points=[
-                        "The earliest cohorts reported the effect in one age band only [3].",
-                        "A later replication attempt in a broader sample did not reproduce it [4].",
-                        "Pooled estimates remain sensitive to how exposure was defined [5].",
-                    ]),
-           wide,
-           {"relevance": {i: ("direct" if i % 3 == 0 else "related" if i % 3 == 1 else "tangential")
-                          for i in range(1, 13)},
+    yield (
+        "wide year range",
+        _article(
+            "A long-running literature",
+            # Conclusions must stay last, so the extra section goes before it.
+            _SECTIONS[:-1] + [_EARLIER_COHORTS] + _SECTIONS[-1:],
+            references=list(range(1, 13)),
+            # Each key point names the study it rests on, and each of those
+            # studies is discussed on its own in the body. Placeholder
+            # bullets citing sources the article never discusses is exactly
+            # what `bundled-citations` exists to catch, so a fixture must
+            # not model that.
+            key_points=[
+                "The earliest cohorts reported the effect in one age band only [3].",
+                "A later replication attempt in a broader sample did not reproduce it [4].",
+                "Pooled estimates remain sensitive to how exposure was defined [5].",
+            ],
+        ),
+        wide,
+        {
+            "relevance": {
+                i: ("direct" if i % 3 == 0 else "related" if i % 3 == 1 else "tangential")
+                for i in range(1, 13)
+            },
             "most_relevant_index": 3,
-            "counts": {"direct": 4, "related": 4, "tangential": 4}},
-           None, provenance, "a long-running literature")
+            "counts": {"direct": 4, "related": 4, "tangential": 4},
+        },
+        None,
+        provenance,
+        "a long-running literature",
+    )
 
     # 6. Full-text mode: some sources were read in full, and every honesty
     # surface must say so — Methods names Europe PMC and the count, Table 1
@@ -317,28 +370,38 @@ def fixtures():
     deep = _papers(3)
     deep[0].full_text = "The full body text of study one, with 441 participants."
     deep[1].full_text = "The full body text of study two."
-    yield ("full-text mode",
-           _article("A topic with open-access sources", _SECTIONS),
-           deep,
-           {"relevance": {1: "direct", 2: "direct", 3: "related"},
-            "most_relevant_index": 1, "counts": {"direct": 2, "related": 1, "tangential": 0}},
-           None,
-           dict(provenance, full_text_sources=[1, 2]),
-           "a topic with open-access sources")
+    yield (
+        "full-text mode",
+        _article("A topic with open-access sources", _SECTIONS),
+        deep,
+        {
+            "relevance": {1: "direct", 2: "direct", 3: "related"},
+            "most_relevant_index": 1,
+            "counts": {"direct": 2, "related": 1, "tangential": 0},
+        },
+        None,
+        dict(provenance, full_text_sources=[1, 2]),
+        "a topic with open-access sources",
+    )
 
     # 5. Many authors and a clinical topic — reference truncation + disclaimer,
     # plus a consortium author that must pass through unsplit (issue #62).
     crowded = _papers(3)
     crowded[0].authors = [f"Given Sur{_ALPHA[i]}" for i in range(11)]
     crowded[1].authors = ["GBD 2019 Collaborators"]
-    yield ("many authors, clinical topic",
-           _article("Treatment response in a patient population", _SECTIONS,
-                    references=[1, 2, 3]),
-           crowded,
-           {"relevance": {1: "direct", 2: "direct", 3: "related"},
-            "most_relevant_index": 1, "counts": {"direct": 2, "related": 1, "tangential": 0}},
-           {"unverified": ["-0.90", "4.91", "12.5"], "total": 8}, provenance,
-           "treatment response in patients")
+    yield (
+        "many authors, clinical topic",
+        _article("Treatment response in a patient population", _SECTIONS, references=[1, 2, 3]),
+        crowded,
+        {
+            "relevance": {1: "direct", 2: "direct", 3: "related"},
+            "most_relevant_index": 1,
+            "counts": {"direct": 2, "related": 1, "tangential": 0},
+        },
+        {"unverified": ["-0.90", "4.91", "12.5"], "total": 8},
+        provenance,
+        "treatment response in patients",
+    )
 
     # 7. Design-labelled sources — Fig. 1 plots study designs.
     design_titles = [
@@ -351,40 +414,71 @@ def fixtures():
         "Trends in mental health service use",
     ]
     design_papers = _papers(7, titles=design_titles)
-    yield ("design-labelled sources",
-           _article("Design-characterised evidence base", _SECTIONS,
-                    references=[1, 2, 3, 4, 5, 6, 7],
-                    key_points=[
-                        "First point [1].",
-                        "Second point [2].",
-                    ]),
-           design_papers,
-           {"relevance": {1: "direct", 2: "direct", 3: "related", 4: "related", 5: "tangential", 6: "related", 7: "direct"},
+    yield (
+        "design-labelled sources",
+        _article(
+            "Design-characterised evidence base",
+            _SECTIONS,
+            references=[1, 2, 3, 4, 5, 6, 7],
+            key_points=[
+                "First point [1].",
+                "Second point [2].",
+            ],
+        ),
+        design_papers,
+        {
+            "relevance": {
+                1: "direct",
+                2: "direct",
+                3: "related",
+                4: "related",
+                5: "tangential",
+                6: "related",
+                7: "direct",
+            },
             "most_relevant_index": 1,
-            "counts": {"direct": 3, "related": 3, "tangential": 1}},
-           None, provenance, "restraint and seclusion reduction")
+            "counts": {"direct": 3, "related": 3, "tangential": 1},
+        },
+        None,
+        provenance,
+        "restraint and seclusion reduction",
+    )
 
 
 def _check_sendable_branding() -> None:
     """The 'working draft' Limitations line prints only for sendable-blocking defects."""
     name = "sendable branding"
     print(f"\n# {name}")
-    for _, article, papers, curation, _, provenance, topic in fixtures():
-        break
+    _, article, papers, curation, _, provenance, topic = next(iter(fixtures()))
 
     nits_report = {
         "issues": [
-            {"rule": "recycled-phrasing", "severity": "error", "where": "whole article",
-             "detail": "d", "excerpt": ""},
-            {"rule": "repeated-opener", "severity": "error", "where": "whole article",
-             "detail": "d", "excerpt": ""},
+            {
+                "rule": "recycled-phrasing",
+                "severity": "error",
+                "where": "whole article",
+                "detail": "d",
+                "excerpt": "",
+            },
+            {
+                "rule": "repeated-opener",
+                "severity": "error",
+                "where": "whole article",
+                "detail": "d",
+                "excerpt": "",
+            },
         ],
         "stats": {},
     }
     directive_report = {
         "issues": [
-            {"rule": "clinical-directive", "severity": "error", "where": "Introduction",
-             "detail": "d", "excerpt": ""},
+            {
+                "rule": "clinical-directive",
+                "severity": "error",
+                "where": "Introduction",
+                "detail": "d",
+                "excerpt": "",
+            },
         ],
         "stats": {},
     }
@@ -393,15 +487,24 @@ def _check_sendable_branding() -> None:
     unverified_figures = {"unverified": ["4.91"], "misattributed": []}
 
     cases = [
-        ("nits do not brand the rendered page",
-         nits_report, clean_verification,
-         lambda h: "working draft rather than a finished review" not in h),
-        ("clinical directive brands the rendered page",
-         directive_report, clean_verification,
-         lambda h: "working draft rather than a finished review" in h),
-        ("unverified figures brand the rendered page",
-         clean_report, unverified_figures,
-         lambda h: "working draft rather than a finished review" in h),
+        (
+            "nits do not brand the rendered page",
+            nits_report,
+            clean_verification,
+            lambda h: "working draft rather than a finished review" not in h,
+        ),
+        (
+            "clinical directive brands the rendered page",
+            directive_report,
+            clean_verification,
+            lambda h: "working draft rather than a finished review" in h,
+        ),
+        (
+            "unverified figures brand the rendered page",
+            clean_report,
+            unverified_figures,
+            lambda h: "working draft rather than a finished review" in h,
+        ),
     ]
 
     for label, rep, ver, pred in cases:

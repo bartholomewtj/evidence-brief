@@ -63,8 +63,9 @@ CRITICAL = ("direct", "tangential")
 def compare(topic: str, chars: int, model: str | None, max_papers: int) -> dict:
     print(f"\n=== {topic} ===", flush=True)
     queries, core = plan_queries(topic, model=model)
-    papers = gather_evidence(queries, max_papers=max_papers, topic=topic,
-                             core_entity=core, log=lambda m: None)
+    papers = gather_evidence(
+        queries, max_papers=max_papers, topic=topic, core_entity=core, log=lambda m: None
+    )
     if not papers:
         print("  no papers; skipping")
         return {}
@@ -91,8 +92,7 @@ def compare(topic: str, chars: int, model: str | None, max_papers: int) -> dict:
 
     print(f"  counts full : {full.get('counts')}")
     print(f"  counts short: {short.get('counts')}")
-    return {"topic": topic, "rows": rows,
-            "full": full.get("counts", {}), "short": short.get("counts", {})}
+    return {"topic": topic, "rows": rows, "full": full.get("counts", {}), "short": short.get("counts", {})}
 
 
 def verdict(results: list[dict]) -> bool:
@@ -130,42 +130,45 @@ def verdict(results: list[dict]) -> bool:
     if toward or away:
         net = toward - away
         if net > 0:
-            print(f"\n  {toward} label(s) moved TO 'related' against {away} the "
-                  f"other way (net +{net}) — the collapse seen when curation "
-                  "ran at a cheaper tier.")
+            print(
+                f"\n  {toward} label(s) moved TO 'related' against {away} the "
+                f"other way (net +{net}) — the collapse seen when curation "
+                "ran at a cheaper tier."
+            )
         else:
-            print(f"\n  {toward} label(s) moved TO 'related', {away} the other "
-                  f"way (net {net:+d}) — churn in both directions, not a "
-                  "collapse. The gate is unstable here, not biased.")
+            print(
+                f"\n  {toward} label(s) moved TO 'related', {away} the other "
+                f"way (net {net:+d}) — churn in both directions, not a "
+                "collapse. The gate is unstable here, not biased."
+            )
 
     print()
     if ok:
-        print("PASS: direct and tangential were both stable. Truncation is "
-              "safe to adopt — set writer.CURATION_ABSTRACT_CHARS.")
+        print(
+            "PASS: direct and tangential were both stable. Truncation is "
+            "safe to adopt — set writer.CURATION_ABSTRACT_CHARS."
+        )
     else:
-        print("FAIL: a gating label moved. Do not truncate. Agreement on "
-              "'related' alone is not enough.")
+        print("FAIL: a gating label moved. Do not truncate. Agreement on 'related' alone is not enough.")
     return ok
 
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("--chars", type=int, default=400,
-                    help="abstract characters to keep (default 400)")
+    ap.add_argument("--chars", type=int, default=400, help="abstract characters to keep (default 400)")
     ap.add_argument("--topics", nargs="*", default=DEFAULT_TOPICS)
     ap.add_argument("--model", default=None)
     ap.add_argument("--max-papers", type=int, default=20)
     args = ap.parse_args()
 
-    if not (os.environ.get("OPENROUTER_API_KEY") or os.environ.get("ANTHROPIC_API_KEY")
-            or args.model):
+    if not (os.environ.get("OPENROUTER_API_KEY") or os.environ.get("ANTHROPIC_API_KEY") or args.model):
         print("Set OPENROUTER_API_KEY / ANTHROPIC_API_KEY, or pass --model cli:opus.")
         return 2
 
-    print(f"Comparing full abstracts against {args.chars}-character abstracts "
-          f"over {len(args.topics)} topic(s).")
-    results = [r for t in args.topics
-               if (r := compare(t, args.chars, args.model, args.max_papers))]
+    print(
+        f"Comparing full abstracts against {args.chars}-character abstracts over {len(args.topics)} topic(s)."
+    )
+    results = [r for t in args.topics if (r := compare(t, args.chars, args.model, args.max_papers))]
     return 0 if verdict(results) else 1
 
 

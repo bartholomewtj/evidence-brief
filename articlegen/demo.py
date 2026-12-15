@@ -93,15 +93,25 @@ SAMPLE_PAPERS = [
 # What `curate_sources` would return for these papers — drives Table 1 and Fig. 1.
 SAMPLE_CURATION = {
     "relevance": {
-        1: "direct", 2: "direct", 3: "direct", 4: "related",
-        5: "related", 6: "related", 7: "tangential", 8: "tangential",
+        1: "direct",
+        2: "direct",
+        3: "direct",
+        4: "related",
+        5: "related",
+        6: "related",
+        7: "tangential",
+        8: "tangential",
     },
     "most_relevant_index": 3,
     "counts": {"direct": 3, "related": 3, "tangential": 2},
 }
 
 SAMPLE_PROVENANCE = {
-    "queries": ["sleep memory consolidation", "glymphatic clearance sleep", "sleep deprivation individual differences"],
+    "queries": [
+        "sleep memory consolidation",
+        "glymphatic clearance sleep",
+        "sleep deprivation individual differences",
+    ],
     "core_entity": "sleep and the brain",
     # Named so the demo shows the Methods section a real run produces. Methods
     # names only the databases that answered and infers nothing, so leaving this
@@ -131,12 +141,15 @@ SAMPLE_BRIEFING = {
     ),
     "certainty": {
         "level": "moderate",
-        "reason": "Consistent human behavioural studies for memory; clearance "
-        "rests on rodent imaging alone.",
+        "reason": "Consistent human behavioural studies for memory; clearance rests on rodent imaging alone.",
     },
     "keywords": [
-        "sleep", "memory consolidation", "glymphatic system", "amyloid-beta",
-        "slow-wave sleep", "sleep deprivation",
+        "sleep",
+        "memory consolidation",
+        "glymphatic system",
+        "amyloid-beta",
+        "slow-wave sleep",
+        "sleep deprivation",
     ],
     "findings": [
         {
@@ -151,8 +164,7 @@ SAMPLE_BRIEFING = {
             "certainty": "moderate",
         },
         {
-            "claim": "Consolidation can be steered experimentally during "
-            "slow-wave sleep.",
+            "claim": "Consolidation can be steered experimentally during slow-wave sleep.",
             "evidence": "Cueing specific learned material during slow-wave sleep "
             "with an odour or sound paired at encoding selectively improved later "
             "recall of the cued material [5].",
@@ -169,8 +181,7 @@ SAMPLE_BRIEFING = {
             "certainty": "low",
         },
         {
-            "claim": "Vulnerability to sleep loss differs widely and stably "
-            "between people.",
+            "claim": "Vulnerability to sleep loss differs widely and stably between people.",
             "evidence": "Differences between individuals in vulnerability to "
             "sleep loss were large, stable within a person, and partly heritable, "
             "so group means may obscure a substantial minority who are severely "
@@ -187,12 +198,20 @@ SAMPLE_BRIEFING = {
         "hypothesis rather than an established finding [3, 8].",
     ],
     "open_these": [
-        {"source_index": 3, "why": "The imaging study behind the clearance claim, "
-         "with its methods and the limits of a mouse model."},
-        {"source_index": 1, "why": "The clearest account of how replay is thought "
-         "to move memories from hippocampus to cortex."},
-        {"source_index": 5, "why": "Shows how targeted reactivation was done and "
-         "how large the recall benefit was."},
+        {
+            "source_index": 3,
+            "why": "The imaging study behind the clearance claim, "
+            "with its methods and the limits of a mouse model.",
+        },
+        {
+            "source_index": 1,
+            "why": "The clearest account of how replay is thought "
+            "to move memories from hippocampus to cortex.",
+        },
+        {
+            "source_index": 5,
+            "why": "Shows how targeted reactivation was done and how large the recall benefit was.",
+        },
     ],
     "glossary": [
         {
@@ -235,8 +254,12 @@ SAMPLE_ARTICLE = {
         "the human clearance literature as the principal gap."
     ),
     "keywords": [
-        "sleep", "memory consolidation", "glymphatic system", "amyloid-beta",
-        "slow-wave sleep", "sleep deprivation",
+        "sleep",
+        "memory consolidation",
+        "glymphatic system",
+        "amyloid-beta",
+        "slow-wave sleep",
+        "sleep deprivation",
     ],
     "featured_study": {
         "source_index": 3,

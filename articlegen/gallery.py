@@ -40,10 +40,10 @@ GALLERY_MAX_TITLE = 300
 # Secret means unlisted, not access-controlled — which is safe here only
 # because a run line carries no topic, key or address.
 ANALYTICS_FILE = "articlegen-runs.jsonl"
-ANALYTICS_MAX_LINES = 1000        # ~400 KB; a gist file over 1 MB stops
-                                  # returning inline content from the API.
-_analytics_lock = threading.Lock()   # separate from _lock: a run line must
-                                     # never queue behind a gallery publish.
+ANALYTICS_MAX_LINES = 1000  # ~400 KB; a gist file over 1 MB stops
+# returning inline content from the API.
+_analytics_lock = threading.Lock()  # separate from _lock: a run line must
+# never queue behind a gallery publish.
 
 _lock = threading.Lock()
 
@@ -95,18 +95,22 @@ def append_run(record: dict) -> None:
         with _analytics_lock:
             gist = _github("GET", f"/gists/{gist_id}")
             text = _gist_file_text(gist, ANALYTICS_FILE)
-            lines = [l.strip() for l in text.splitlines() if l.strip()]
+            lines = [entry.strip() for entry in text.splitlines() if entry.strip()]
             lines.append(line)
             if len(lines) > ANALYTICS_MAX_LINES:
                 lines = lines[-ANALYTICS_MAX_LINES:]
             new_text = "\n".join(lines) + "\n"
-            _github("PATCH", f"/gists/{gist_id}", {
-                "files": {
-                    ANALYTICS_FILE: {
-                        "content": new_text,
+            _github(
+                "PATCH",
+                f"/gists/{gist_id}",
+                {
+                    "files": {
+                        ANALYTICS_FILE: {
+                            "content": new_text,
+                        }
                     }
-                }
-            })
+                },
+            )
     except Exception:
         pass
 
@@ -115,7 +119,9 @@ def _backend() -> str:
     if gallery_url() and _write_token():
         return "r2"
     stateless = os.environ.get("ARTICLEGEN_STATELESS", "").strip().lower() in (
-        "1", "true", "yes",
+        "1",
+        "true",
+        "yes",
     )
     return "off" if stateless else "local"
 
@@ -168,9 +174,7 @@ def publish(title: str, html: str) -> dict:
     item_title = _clean_title(title)
     backend = _backend()
     if backend == "off":
-        raise GalleryError(
-            "The public gallery is not configured on this host."
-        )
+        raise GalleryError("The public gallery is not configured on this host.")
     with _lock:
         if backend == "r2":
             return _worker_publish(item_title, html)
@@ -199,9 +203,7 @@ def _item(id_: str, title: str, html_url: str, date: str | None = None) -> dict:
     return {
         "id": id_,
         "title": title,
-        "date": date or datetime.datetime.now(datetime.timezone.utc).strftime(
-            "%Y-%m-%dT%H:%M:%SZ"
-        ),
+        "date": date or datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "html_url": html_url,
     }
 
@@ -213,6 +215,7 @@ def _cap(items: list[dict]) -> tuple[list[dict], list[dict]]:
 
 
 # --- local disk ----------------------------------------------------------
+
 
 def _local_index_path() -> str:
     return os.path.join(GALLERY_DIR, GALLERY_INDEX_NAME)
@@ -259,6 +262,7 @@ def _local_publish(title: str, html: str) -> dict:
 
 # --- Cloudflare Worker + R2 ----------------------------------------------
 
+
 def _worker_request(
     method: str,
     path: str,
@@ -285,12 +289,14 @@ def _worker_request(
     url = base + path
     try:
         resp = requests.request(
-            method, url, headers=headers, json=body, timeout=30,
+            method,
+            url,
+            headers=headers,
+            json=body,
+            timeout=30,
         )
     except requests.RequestException as exc:
-        raise GalleryError(
-            "Could not reach the gallery store. Try again in a moment."
-        ) from exc
+        raise GalleryError("Could not reach the gallery store. Try again in a moment.") from exc
 
     if resp.status_code in (401, 403, 404):
         raise GalleryError("The public gallery is not configured on this host.")
@@ -304,17 +310,13 @@ def _worker_request(
             pass
         raise GalleryError(msg)
     if resp.status_code >= 400:
-        raise GalleryError(
-            "Could not update the public gallery. Try again in a moment."
-        )
+        raise GalleryError("Could not update the public gallery. Try again in a moment.")
     if not resp.content:
         return {}
     try:
         data = resp.json()
     except ValueError as exc:
-        raise GalleryError(
-            "Could not update the public gallery. Try again in a moment."
-        ) from exc
+        raise GalleryError("Could not update the public gallery. Try again in a moment.") from exc
     return data if isinstance(data, dict) else {}
 
 
@@ -333,13 +335,12 @@ def _worker_publish(title: str, html: str) -> dict:
     )
     item = data.get("item") if isinstance(data, dict) else None
     if not isinstance(item, dict) or not item.get("id"):
-        raise GalleryError(
-            "Could not update the public gallery. Try again in a moment."
-        )
+        raise GalleryError("Could not update the public gallery. Try again in a moment.")
     return item
 
 
 # --- GitHub gist (secret run-log analytics only) -------------------------
+
 
 def _github(method: str, path: str, body: dict | None = None) -> dict:
     """One GitHub API call for the optional private run-log gist."""
@@ -357,26 +358,24 @@ def _github(method: str, path: str, body: dict | None = None) -> dict:
     url = "https://api.github.com" + path
     try:
         resp = requests.request(
-            method, url, headers=headers, json=body, timeout=30,
+            method,
+            url,
+            headers=headers,
+            json=body,
+            timeout=30,
         )
     except requests.RequestException as exc:
-        raise GalleryError(
-            "Could not reach the gallery store. Try again in a moment."
-        ) from exc
+        raise GalleryError("Could not reach the gallery store. Try again in a moment.") from exc
     if resp.status_code in (401, 403, 404):
         raise GalleryError("The public gallery is not configured on this host.")
     if resp.status_code >= 400:
-        raise GalleryError(
-            "Could not update the public gallery. Try again in a moment."
-        )
+        raise GalleryError("Could not update the public gallery. Try again in a moment.")
     if not resp.content:
         return {}
     try:
         return resp.json()
     except ValueError as exc:
-        raise GalleryError(
-            "Could not update the public gallery. Try again in a moment."
-        ) from exc
+        raise GalleryError("Could not update the public gallery. Try again in a moment.") from exc
 
 
 def _gist_file_text(gist: dict, filename: str) -> str:
@@ -389,6 +388,7 @@ def _gist_file_text(gist: dict, filename: str) -> str:
     if not raw:
         return ""
     import requests
+
     try:
         resp = requests.get(raw, timeout=30)
         resp.raise_for_status()

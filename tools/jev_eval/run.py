@@ -23,8 +23,15 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-AREAS = {"relevance": "relevance", "claims": "claims", "design": "design",
-         "trim": "trim", "e2e": "e2e", "handcheck": "handcheck", "report": "report"}
+AREAS = {
+    "relevance": "relevance",
+    "claims": "claims",
+    "design": "design",
+    "trim": "trim",
+    "e2e": "e2e",
+    "handcheck": "handcheck",
+    "report": "report",
+}
 
 
 def main() -> int:
@@ -34,6 +41,7 @@ def main() -> int:
     area = sys.argv[1]
     if area == "spend":
         from common import METER, stage_costs
+
         by_prefix = {}
         for stage, row in stage_costs().items():
             key = ":".join(stage.split(":")[:2])

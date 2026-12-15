@@ -23,23 +23,33 @@ from __future__ import annotations
 
 import concurrent.futures as cf
 import copy
-import glob
 import os
 import re
 
+from common import (
+    METER,
+    OUT,
+    RUNS,
+    jev,
+    load_draft,
+    load_json,
+    loo_tune,
+    noul,
+    pool_paths,
+    save_json,
+    short,
+    slug,
+)
 from typesafe_sdk import Noul
 
 from articlegen.sources import full_text_excerpts
 from articlegen.verify import _FIGURE_RE, _YEAR_RE, _article_sentences
 from articlegen.writer import _writer_context
 
-from common import (METER, OUT, RUNS, jev, load_draft, load_json, loo_tune, noul,
-                    pool_paths, save_json, short, slug)
-
 PATH = os.path.join(OUT, "trim.json")
 REL = os.path.join(OUT, "relevance.json")
-SONNET_IN = 2.0 / 1e6     # $/token
-CHARS_PER_TOKEN = 3.3     # measured on these prompts: 111,784 chars -> ~33.9k tokens
+SONNET_IN = 2.0 / 1e6  # $/token
+CHARS_PER_TOKEN = 3.3  # measured on these prompts: 111,784 chars -> ~33.9k tokens
 
 PASSAGE = Noul(
     instructions=(
@@ -87,20 +97,25 @@ def cmd_jev(doc):
 
         def ask(job, draft=draft):
             idx, j, passage = job
-            r = jev({"question": draft.topic, "paper_title": draft.papers[idx - 1].title,
-                     "passage": passage}, {"results": PASSAGE})
+            r = jev(
+                {"question": draft.topic, "paper_title": draft.papers[idx - 1].title, "passage": passage},
+                {"results": PASSAGE},
+            )
             return idx, j, passage, noul(r, "results")
 
         with METER.stage(f"trim:jev:{stem}"), METER.capture() as calls:
             with cf.ThreadPoolExecutor(max_workers=8) as pool:
                 got = list(pool.map(METER.staged(ask), jobs))
-        out[stem] = {"items": [{"idx": i, "j": j, "text": t, "p": p} for i, j, t, p in got],
-                     "usd": round(sum(c["usd"] for c in calls), 6)}
+        out[stem] = {
+            "items": [{"idx": i, "j": j, "text": t, "p": p} for i, j, t, p in got],
+            "usd": round(sum(c["usd"] for c in calls), 6),
+        }
         print(f"  passages {short(stem):11} {len(got)} ${out[stem]['usd']:.5f}", flush=True)
         save_json(PATH, doc)
 
 
 # --------------------------------------------------------------- scoring
+
 
 def _cited_sets(stem: str) -> dict[str, set[int]]:
     out = {}
@@ -113,8 +128,11 @@ def _cited_sets(stem: str) -> dict[str, set[int]]:
 
 
 def hidden_sources(draft, relevance: dict, answers: dict, t_ev: float) -> set[int]:
-    return {int(k) for k, lab in relevance.items()
-            if lab == "related" and answers[str(k)]["answer_evidence"] < t_ev}
+    return {
+        int(k)
+        for k, lab in relevance.items()
+        if lab == "related" and answers[str(k)]["answer_evidence"] < t_ev
+    }
 
 
 def writer_curation(curation: dict, hide: set[int]) -> dict:
@@ -183,10 +201,15 @@ def score(doc):
         lost = {rs: sorted(hide & c) for rs, c in cited.items()}
         base = context_chars(d, d.curation)
         trimmed = context_chars(d, writer_curation(d.curation, hide))
-        return {"hidden": len(hide), "shown_before": sum(1 for v in labels.values() if v != "tangential"),
-                "cited_lost": lost, "n_cited_lost": sum(len(v) for v in lost.values()),
-                "chars_before": base, "chars_after": trimmed,
-                "usd_saved_per_writer_call": round((base - trimmed) / CHARS_PER_TOKEN * SONNET_IN, 4)}
+        return {
+            "hidden": len(hide),
+            "shown_before": sum(1 for v in labels.values() if v != "tangential"),
+            "cited_lost": lost,
+            "n_cited_lost": sum(len(v) for v in lost.values()),
+            "chars_before": base,
+            "chars_after": trimmed,
+            "usd_saved_per_writer_call": round((base - trimmed) / CHARS_PER_TOKEN * SONNET_IN, 4),
+        }
 
     thresholds = [0.0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6]
     table = {t: {s: src_eval(t, s) for s in stems} for t in thresholds}
@@ -196,12 +219,16 @@ def score(doc):
 
     def loss(prm, train):
         lost = sum(table[prm["t_ev"]][s]["n_cited_lost"] for s in train)
-        saved = sum(table[prm["t_ev"]][s]["chars_before"] - table[prm["t_ev"]][s]["chars_after"] for s in train)
+        saved = sum(
+            table[prm["t_ev"]][s]["chars_before"] - table[prm["t_ev"]][s]["chars_after"] for s in train
+        )
         return lost * 1e6 - saved
+
     chosen = loo_tune(stems, grid, loss)
-    res["source_trim"] = {"by_threshold": {str(t): v for t, v in table.items()},
-                          "loo": {s: {"t_ev": chosen[s]["t_ev"], **table[chosen[s]["t_ev"]][s]}
-                                  for s in stems}}
+    res["source_trim"] = {
+        "by_threshold": {str(t): v for t, v in table.items()},
+        "loo": {s: {"t_ev": chosen[s]["t_ev"], **table[chosen[s]["t_ev"]][s]} for s in stems},
+    }
 
     if "passages" in doc:
         for budget in (4000, 6000, 8000):
@@ -221,10 +248,15 @@ def score(doc):
                     before += sum(len(v) for v in ex.values())
                     after += sum(len(v) for v in texts.values())
                 res["passage_trim"][key] = {
-                    "fulltext_figures": tot_figs, "kept": kept,
+                    "fulltext_figures": tot_figs,
+                    "kept": kept,
                     "recall": round(kept / tot_figs, 4) if tot_figs else None,
-                    "chars_before": before, "chars_after": after,
-                    "usd_saved_per_writer_call_all5": round((before - after) / CHARS_PER_TOKEN * SONNET_IN, 4)}
+                    "chars_before": before,
+                    "chars_after": after,
+                    "usd_saved_per_writer_call_all5": round(
+                        (before - after) / CHARS_PER_TOKEN * SONNET_IN, 4
+                    ),
+                }
     return res
 
 
@@ -233,14 +265,18 @@ def cmd_score(doc):
     save_json(os.path.join(OUT, "trim_scores.json"), res)
     print("source trim (hide related with answer_evidence < t):")
     for t, rows in res["source_trim"]["by_threshold"].items():
-        print(f"  t={t:4} hidden {sum(r['hidden'] for r in rows.values()):3}/"
-              f"{sum(r['shown_before'] for r in rows.values())}  cited-lost "
-              f"{sum(r['n_cited_lost'] for r in rows.values()):2}  "
-              f"chars {sum(r['chars_before'] for r in rows.values())}->{sum(r['chars_after'] for r in rows.values())}  "
-              f"$/writer call saved (5 pools) {sum(r['usd_saved_per_writer_call'] for r in rows.values()):.3f}")
+        print(
+            f"  t={t:4} hidden {sum(r['hidden'] for r in rows.values()):3}/"
+            f"{sum(r['shown_before'] for r in rows.values())}  cited-lost "
+            f"{sum(r['n_cited_lost'] for r in rows.values()):2}  "
+            f"chars {sum(r['chars_before'] for r in rows.values())}->{sum(r['chars_after'] for r in rows.values())}  "
+            f"$/writer call saved (5 pools) {sum(r['usd_saved_per_writer_call'] for r in rows.values()):.3f}"
+        )
     print("  LOO:", {short(s): (v["t_ev"], v["n_cited_lost"]) for s, v in res["source_trim"]["loo"].items()})
     for k, v in res["passage_trim"].items():
-        print(f"passage {k}: figure recall {v['kept']}/{v['fulltext_figures']}  chars {v['chars_before']}->{v['chars_after']}")
+        print(
+            f"passage {k}: figure recall {v['kept']}/{v['fulltext_figures']}  chars {v['chars_before']}->{v['chars_after']}"
+        )
 
 
 def main(argv):

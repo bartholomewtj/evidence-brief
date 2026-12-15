@@ -23,12 +23,11 @@ _HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(_HERE))
 sys.path.insert(0, _HERE)
 
-from typesafe_sdk import TypeSafeClient  # noqa: E402
-
-from articlegen.pipeline import Draft  # noqa: E402
-from articlegen.writer import curate_sources  # noqa: E402
 import jev_bakeoff as jb  # noqa: E402
 from claim_probe import DEFAULT_MANIFEST, _tee_tokens, pairs, run_probe, score  # noqa: E402
+from typesafe_sdk import TypeSafeClient  # noqa: E402
+
+from articlegen.writer import curate_sources  # noqa: E402
 
 RESULTS_PATH = os.path.join(_HERE, "jev_ladder_results.json")
 PRIOR_PATH = os.path.join(_HERE, "jev_bakeoff_results.json")
@@ -101,9 +100,7 @@ def run_curation(model: dict, topic: str, papers: list, client) -> dict:
             "est_usd": round(jb._usage_cost(tin, tout, _price(slug)), 6),
             "error": "",
         }
-    result, tin, tout = _tee_tokens(
-        lambda: curate_sources(topic, papers, model=slug)
-    )
+    result, tin, tout = _tee_tokens(lambda: curate_sources(topic, papers, model=slug))
     seconds = time.perf_counter() - t0
     rel = {int(k): v for k, v in (result.get("relevance") or {}).items()}
     error = result.get("error") or ""
@@ -124,9 +121,7 @@ def run_claims(model: dict, recs: list, labels: list, topic: str, client) -> dic
     if kind == "jev":
         results, tin, tout = jb.probe_jev(client, recs, model=slug)
     else:
-        results, tin, tout = _tee_tokens(
-            lambda: run_probe(recs, slug, topic=topic)
-        )
+        results, tin, tout = _tee_tokens(lambda: run_probe(recs, slug, topic=topic))
     seconds = time.perf_counter() - t0
     report = score(labels, results)
     metrics = jb._claim_metrics(report)
@@ -148,8 +143,16 @@ def _summarise(doc: dict) -> None:
     print("CURATION  (vs frozen Opus-5 labels from the 10-run bakeoff)")
     print("=" * 78)
     headers = [
-        "model", "band", "agree", "direct", "tang", "D/R/T",
-        "stable", "sec", "$/run", "err",
+        "model",
+        "band",
+        "agree",
+        "direct",
+        "tang",
+        "D/R/T",
+        "stable",
+        "sec",
+        "$/run",
+        "err",
     ]
     rows = []
     for spec in LADDER:
@@ -157,14 +160,14 @@ def _summarise(doc: dict) -> None:
         cur = block.get("curation") or []
         if not cur:
             continue
-        maps = [{int(k): v for k, v in r["relevance"].items()} for r in cur
-                if r.get("relevance")]
+        maps = [{int(k): v for k, v in r["relevance"].items()} for r in cur if r.get("relevance")]
         if not maps:
-            rows.append([spec["id"].split("/")[-1], spec["band"], "—", "—", "—",
-                         "—", "—", "—", "—", "all failed"])
+            rows.append(
+                [spec["id"].split("/")[-1], spec["band"], "—", "—", "—", "—", "—", "—", "—", "all failed"]
+            )
             continue
         gates = [jb._gate_row(ref, m) for m in maps] if ref else []
-        agree = f"{sum(g['agree'] for g in gates)/len(gates):.0f}/{gates[0]['n']}" if gates else "—"
+        agree = f"{sum(g['agree'] for g in gates) / len(gates):.0f}/{gates[0]['n']}" if gates else "—"
         direct = jb._fmt_retained(gates[0]["retained"], "direct") if gates else "—"
         tang = jb._fmt_retained(gates[0]["retained"], "tangential") if gates else "—"
         # counts from last successful
@@ -175,20 +178,35 @@ def _summarise(doc: dict) -> None:
         sec = sum(r["seconds"] for r in cur) / len(cur)
         usd = sum(r["est_usd"] for r in cur) / len(cur)
         errs = sum(1 for r in cur if r.get("error") or not r.get("relevance"))
-        rows.append([
-            spec["id"].split("/")[-1][:22],
-            spec["band"][:18],
-            agree, direct, tang, dtr, stable,
-            f"{sec:.1f}", f"{usd:.4f}", str(errs),
-        ])
+        rows.append(
+            [
+                spec["id"].split("/")[-1][:22],
+                spec["band"][:18],
+                agree,
+                direct,
+                tang,
+                dtr,
+                stable,
+                f"{sec:.1f}",
+                f"{usd:.4f}",
+                str(errs),
+            ]
+        )
     jb._print_table(headers, rows)
 
     print("\n" + "=" * 78)
     print("CLAIMS  (vs 12 hand labels; OR rec = pairs 3+11)")
     print("=" * 78)
     headers = [
-        "model", "band", "exact", "coll.", "OR rec", "FP",
-        "sec", "$/run", "err",
+        "model",
+        "band",
+        "exact",
+        "coll.",
+        "OR rec",
+        "FP",
+        "sec",
+        "$/run",
+        "err",
     ]
     rows = []
     for spec in LADDER:
@@ -212,12 +230,19 @@ def _summarise(doc: dict) -> None:
         sec = sum(r["seconds"] for r in claims) / len(claims)
         usd = sum(r["est_usd"] for r in claims) / len(claims)
         errs = sum(r.get("errors") or 0 for r in claims)
-        rows.append([
-            spec["id"].split("/")[-1][:22],
-            spec["band"][:18],
-            f"{exact:.1f}/{n}", f"{coll:.1f}/{n}", or_s,
-            f"{fp/len(claims):.1f}", f"{sec:.1f}", f"{usd:.4f}", str(errs),
-        ])
+        rows.append(
+            [
+                spec["id"].split("/")[-1][:22],
+                spec["band"][:18],
+                f"{exact:.1f}/{n}",
+                f"{coll:.1f}/{n}",
+                or_s,
+                f"{fp / len(claims):.1f}",
+                f"{sec:.1f}",
+                f"{usd:.4f}",
+                str(errs),
+            ]
+        )
     jb._print_table(headers, rows)
 
     print("\nD/R/T = direct/related/tangential counts (last successful run).")
@@ -226,13 +251,11 @@ def _summarise(doc: dict) -> None:
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description=__doc__,
-                                 formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--runs", type=int, default=3)
     ap.add_argument("--max-papers", type=int, default=20)
     ap.add_argument("--resume", action="store_true")
-    ap.add_argument("--only", nargs="*", default=None,
-                    help="Subset of model ids (substring match).")
+    ap.add_argument("--only", nargs="*", default=None, help="Subset of model ids (substring match).")
     args = ap.parse_args()
 
     if not os.environ.get("OPENROUTER_API_KEY"):
@@ -243,7 +266,7 @@ def main() -> int:
         return 2
 
     draft = jb._load_draft(DEFAULT_MANIFEST)
-    papers = draft.papers[:args.max_papers]
+    papers = draft.papers[: args.max_papers]
     labels = jb._load_labels()
     recs = pairs(draft)
     opus_ref = _load_opus_ref()
@@ -289,43 +312,63 @@ def main() -> int:
                 cur = run_curation(spec, draft.topic, papers, client)
             except Exception as exc:
                 cur = {
-                    "relevance": {}, "counts": {}, "tokens_in": 0, "tokens_out": 0,
-                    "seconds": 0, "est_usd": 0, "error": f"{type(exc).__name__}: {exc}"[:300],
+                    "relevance": {},
+                    "counts": {},
+                    "tokens_in": 0,
+                    "tokens_out": 0,
+                    "seconds": 0,
+                    "est_usd": 0,
+                    "error": f"{type(exc).__name__}: {exc}"[:300],
                 }
             cur["run"] = run_i
             rel = {int(k): v for k, v in cur.get("relevance", {}).items()}
             if opus_ref and rel:
                 gate = jb._gate_row(opus_ref, rel)
                 cur["gate"] = gate
-                print(f"    curate {len(rel)} in {cur['seconds']:.1f}s  "
-                      f"${cur['est_usd']:.4f}  {cur['counts']}  "
-                      f"agree {gate['agree']}/{gate['n']}  "
-                      f"{'PASS' if gate['critical_ok'] else 'FAIL'}"
-                      + (f"  ERR {cur['error'][:80]}" if cur.get("error") else ""),
-                      flush=True)
+                print(
+                    f"    curate {len(rel)} in {cur['seconds']:.1f}s  "
+                    f"${cur['est_usd']:.4f}  {cur['counts']}  "
+                    f"agree {gate['agree']}/{gate['n']}  "
+                    f"{'PASS' if gate['critical_ok'] else 'FAIL'}"
+                    + (f"  ERR {cur['error'][:80]}" if cur.get("error") else ""),
+                    flush=True,
+                )
             else:
-                print(f"    curate {len(rel)} in {cur['seconds']:.1f}s  "
-                      f"${cur['est_usd']:.4f}  {cur['counts']}"
-                      + (f"  ERR {cur['error'][:80]}" if cur.get("error") else ""),
-                      flush=True)
+                print(
+                    f"    curate {len(rel)} in {cur['seconds']:.1f}s  "
+                    f"${cur['est_usd']:.4f}  {cur['counts']}"
+                    + (f"  ERR {cur['error'][:80]}" if cur.get("error") else ""),
+                    flush=True,
+                )
 
             try:
                 claims = run_claims(spec, recs, labels, draft.topic, client)
             except Exception as exc:
                 claims = {
-                    "n": 0, "exact": 0, "collapsed": 0, "exact_rate": 0,
-                    "collapsed_rate": 0, "overreach_recall": "—",
-                    "false_overreach": 0, "results": [],
-                    "tokens_in": 0, "tokens_out": 0, "seconds": 0,
-                    "est_usd": 0, "errors": 12,
+                    "n": 0,
+                    "exact": 0,
+                    "collapsed": 0,
+                    "exact_rate": 0,
+                    "collapsed_rate": 0,
+                    "overreach_recall": "—",
+                    "false_overreach": 0,
+                    "results": [],
+                    "tokens_in": 0,
+                    "tokens_out": 0,
+                    "seconds": 0,
+                    "est_usd": 0,
+                    "errors": 12,
                     "error": f"{type(exc).__name__}: {exc}"[:300],
                 }
             claims["run"] = run_i
-            print(f"    claims exact {claims.get('exact')}/{claims.get('n')}  "
-                  f"OR {claims.get('overreach_recall')}  "
-                  f"FP {claims.get('false_overreach')}  "
-                  f"{claims['seconds']:.1f}s  ${claims['est_usd']:.4f}  "
-                  f"err={claims.get('errors', 0)}", flush=True)
+            print(
+                f"    claims exact {claims.get('exact')}/{claims.get('n')}  "
+                f"OR {claims.get('overreach_recall')}  "
+                f"FP {claims.get('false_overreach')}  "
+                f"{claims['seconds']:.1f}s  ${claims['est_usd']:.4f}  "
+                f"err={claims.get('errors', 0)}",
+                flush=True,
+            )
 
             doc["models"][slug]["curation"].append(cur)
             doc["models"][slug]["claims"].append(claims)

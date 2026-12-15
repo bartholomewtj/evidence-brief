@@ -1,4 +1,5 @@
 """Follow-up: noul compose v2 (no new curation calls) + modifier-scope claims."""
+
 from __future__ import annotations
 
 import json
@@ -11,18 +12,15 @@ _HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(_HERE))
 sys.path.insert(0, _HERE)
 
-from typesafe_sdk import Noul, TypeSafeClient
-
-import jev_bakeoff as jb
-from articlegen.pipeline import Draft
-from claim_probe import DEFAULT_MANIFEST, pairs, score as score_claims
-from jev_questions import (
+import jev_bakeoff as jb  # noqa: E402
+from claim_probe import DEFAULT_MANIFEST, pairs  # noqa: E402
+from claim_probe import score as score_claims  # noqa: E402
+from jev_questions import (  # noqa: E402
     QUESTION,
     RESULTS_PATH,
     _gate_summary,
-    compose_claim_noul,
-    compose_claim_relation,
 )
+from typesafe_sdk import Noul, TypeSafeClient  # noqa: E402
 
 MODIFIER = Noul(
     instructions=(
@@ -89,12 +87,29 @@ def main() -> int:
     for name, kw in variants:
         got = {row["i"]: compose_v2(row["payload"], **kw) for row in raw}
         g = _gate_summary(opus, got)
-        sweeps.append({"name": name, **{k: g[k] for k in (
-            "agree", "n", "direct", "related", "tangential", "critical_ok", "counts", "disagreements"
-        )}})
+        sweeps.append(
+            {
+                "name": name,
+                **{
+                    k: g[k]
+                    for k in (
+                        "agree",
+                        "n",
+                        "direct",
+                        "related",
+                        "tangential",
+                        "critical_ok",
+                        "counts",
+                        "disagreements",
+                    )
+                },
+            }
+        )
         flag = "PASS" if g["critical_ok"] else "FAIL"
-        print(f"  {name:<22} {g['agree']}/{g['n']}  dir {g['direct']}  rel {g['related']}  "
-              f"tang {g['tangential']}  {g['counts']}  {flag}")
+        print(
+            f"  {name:<22} {g['agree']}/{g['n']}  dir {g['direct']}  rel {g['related']}  "
+            f"tang {g['tangential']}  {g['counts']}  {flag}"
+        )
         for d in g["disagreements"]:
             print(f"      [{d['i']:2}] opus {d['opus']:<11} -> {d['jev']}")
     doc["curation"]["noul_compose_v2"] = {"note": "post-hoc on noul_compose payloads", "sweeps": sweeps}
@@ -113,8 +128,10 @@ def main() -> int:
             gated.append({**r, "verdict": v})
         m = jb._claim_metrics(score_claims(labels, gated))
         tag = "none" if floor is None else f">={floor}"
-        print(f"  conf floor {tag:<6} exact {m['exact']}/{m['n']}  OR {m['overreach_recall']}  "
-              f"FP {m['false_overreach']}")
+        print(
+            f"  conf floor {tag:<6} exact {m['exact']}/{m['n']}  OR {m['overreach_recall']}  "
+            f"FP {m['false_overreach']}"
+        )
         for d in m["disagreements"]:
             print(f"      [{d['id']:2}] human {d['human']:<11} -> {d['model']}")
         if floor is not None:
@@ -155,22 +172,34 @@ def main() -> int:
                 verdict = "overreach"
             else:
                 verdict = rel_v
-            results.append({
-                "id": rec["id"], "verdict": verdict,
-                "payload": {"modifier_mismatch": mm, "nearest_clause_ok": nc, "relation": rel_v},
-                "truncated": rec["truncated"], "excerpt_chars": rec["excerpt_chars"],
-            })
-            print(f"  [{rec['id']:2}] mismatch {mm:.2f}  nearest_ok {nc:.2f}  "
-                  f"rel={rel_v} -> {verdict}", flush=True)
+            results.append(
+                {
+                    "id": rec["id"],
+                    "verdict": verdict,
+                    "payload": {"modifier_mismatch": mm, "nearest_clause_ok": nc, "relation": rel_v},
+                    "truncated": rec["truncated"],
+                    "excerpt_chars": rec["excerpt_chars"],
+                }
+            )
+            print(
+                f"  [{rec['id']:2}] mismatch {mm:.2f}  nearest_ok {nc:.2f}  rel={rel_v} -> {verdict}",
+                flush=True,
+            )
         sec = time.perf_counter() - t0
         report = score_claims(labels, results)
         metrics = jb._claim_metrics(report)
-        metrics.update(seconds=round(sec, 2), tokens_in=tin, tokens_out=tout,
-                       est_usd=round(jb._usage_cost(tin, tout, (0.042, 0.0)), 6),
-                       results=results)
+        metrics.update(
+            seconds=round(sec, 2),
+            tokens_in=tin,
+            tokens_out=tout,
+            est_usd=round(jb._usage_cost(tin, tout, (0.042, 0.0)), 6),
+            results=results,
+        )
         doc["claims"]["relation_plus_modifier"] = metrics
-        print(f"\n  combined exact {metrics['exact']}/{metrics['n']}  "
-              f"OR {metrics['overreach_recall']}  FP {metrics['false_overreach']}  {sec:.1f}s")
+        print(
+            f"\n  combined exact {metrics['exact']}/{metrics['n']}  "
+            f"OR {metrics['overreach_recall']}  FP {metrics['false_overreach']}  {sec:.1f}s"
+        )
         for d in metrics["disagreements"]:
             print(f"      [{d['id']:2}] human {d['human']:<11} -> {d['model']}")
     finally:

@@ -34,11 +34,11 @@ def certainty_level(value) -> str:
     return level if level in CERTAINTY_LEVELS else ""
 
 
-def _sentence(text: str) -> str:
-    text = " ".join(str(text or "").split())
-    if text and text[-1] not in ".!?":
-        text += "."
-    return text
+def _sentence(text: object) -> str:
+    cleaned = " ".join(str(text or "").split())
+    if cleaned and cleaned[-1] not in ".!?":
+        cleaned += "."
+    return cleaned
 
 
 # Writers like to close the evidence with the grade they were also asked for as
@@ -84,8 +84,10 @@ def normalize_briefing(article: dict) -> dict:
     article["findings"] = findings
     raw = article.get("certainty")
     if isinstance(raw, dict):
-        article["certainty"] = {"level": certainty_level(raw.get("level")),
-                                "reason": " ".join(str(raw.get("reason") or "").split())}
+        article["certainty"] = {
+            "level": certainty_level(raw.get("level")),
+            "reason": " ".join(str(raw.get("reason") or "").split()),
+        }
     return article
 
 
@@ -168,12 +170,13 @@ def revised_findings(old: list, replacement: list[str]) -> list:
         # landed on the page as the finding's evidence.
         obj = text if isinstance(text, dict) else _json_object(text)
         if obj is not None:
-            out.append({
-                "claim": _sentence(obj.get("claim")) or prior.get("claim", ""),
-                "evidence": " ".join(str(obj.get("evidence") or "").split())
-                or prior.get("evidence", ""),
-                "certainty": prior.get("certainty", "") or certainty_level(obj.get("certainty")),
-            })
+            out.append(
+                {
+                    "claim": _sentence(obj.get("claim")) or prior.get("claim", ""),
+                    "evidence": " ".join(str(obj.get("evidence") or "").split()) or prior.get("evidence", ""),
+                    "certainty": prior.get("certainty", "") or certainty_level(obj.get("certainty")),
+                }
+            )
             continue
         text = " ".join(str(text).split())
         if "||" in text:
@@ -182,12 +185,11 @@ def revised_findings(old: list, replacement: list[str]) -> list:
             old_claim = _sentence(prior.get("claim"))
             first, rest = split_verdict(text)
             if old_claim and text.startswith(old_claim):
-                claim, evidence = old_claim, text[len(old_claim):].strip()
+                claim, evidence = old_claim, text[len(old_claim) :].strip()
             elif rest and "[" not in first:
                 # The claim was reworded: an uncited opening sentence is it.
                 claim, evidence = first, rest
             else:
                 claim, evidence = prior.get("claim", ""), text
-        out.append({"claim": claim, "evidence": evidence,
-                    "certainty": prior.get("certainty", "")})
+        out.append({"claim": claim, "evidence": evidence, "certainty": prior.get("certainty", "")})
     return out

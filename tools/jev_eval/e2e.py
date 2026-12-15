@@ -26,8 +26,23 @@ import concurrent.futures as cf
 import copy
 import json
 import os
-import re
 import shutil
+
+from common import (
+    HAIKU,
+    METER,
+    OPUS55,
+    OUT,
+    RUNS,
+    SONNET,
+    jev,
+    load_draft,
+    load_json,
+    pool_paths,
+    save_json,
+    short,
+    slug,
+)
 
 import articlegen.sources as sources_mod
 import articlegen.writer as writer_mod
@@ -36,9 +51,6 @@ from articlegen.render import render_article, render_markdown
 from articlegen.sources import full_text_excerpts
 from articlegen.verify import check_statistics
 from articlegen.writer import is_briefing, write_article, write_briefing
-
-from common import (HAIKU, METER, OPUS55, OUT, RUNS, SONNET, jev, load_draft,
-                    load_json, pool_paths, save_json, short, slug)
 
 E2E = os.path.join(OUT, "e2e")
 PASSAGE_BUDGET = 8000
@@ -87,7 +99,9 @@ def jev_pool(stem: str, pool: Draft) -> tuple[Draft, dict]:
     trim_sc = load_json(os.path.join(OUT, "trim_scores.json"))
     import trim as trim_mod
 
-    labels = {int(k): v for k, v in rel_doc["cascade_real"]["haiku_tangential_loo"][stem]["relevance"].items()}
+    labels = {
+        int(k): v for k, v in rel_doc["cascade_real"]["haiku_tangential_loo"][stem]["relevance"].items()
+    }
     counts = _counts(labels)
     mri = pool.curation.get("most_relevant_index")
     if labels.get(mri) != "direct":
@@ -104,8 +118,7 @@ def jev_pool(stem: str, pool: Draft) -> tuple[Draft, dict]:
     for idx in full_text_excerpts(draft.papers):
         kept = trim_mod.kept_text(items, idx, PASSAGE_P, PASSAGE_BUDGET)
         draft.papers[idx - 1].full_text = _strip_headings(kept)
-    return draft, {"labels": {str(k): v for k, v in labels.items()}, "hidden": sorted(hide),
-                   "t_ev": t_ev}
+    return draft, {"labels": {str(k): v for k, v in labels.items()}, "hidden": sorted(hide), "t_ev": t_ev}
 
 
 # ------------------------------------------------------------ write
@@ -120,12 +133,24 @@ def replay(pool: Draft, model: str, log) -> tuple[Draft, dict]:
     article, style_report = enforce_style(article, model=model, log=log, papers=papers, curation=curation)
     pre = check_statistics(article, papers)
     article, verification, style_report = enforce_statistics(
-        article, papers, model=model, log=log, style_report=style_report,
-        direct_sources=((curation or {}).get("counts") or {}).get("direct"))
+        article,
+        papers,
+        model=model,
+        log=log,
+        style_report=style_report,
+        direct_sources=((curation or {}).get("counts") or {}).get("direct"),
+    )
     provenance = dict(pool.provenance, model=model)
-    d = Draft(topic=pool.topic, article=article, papers=papers, curation=curation,
-              verification=verification, provenance=provenance, style_report=style_report,
-              excerpts=full_text_excerpts(papers))
+    d = Draft(
+        topic=pool.topic,
+        article=article,
+        papers=papers,
+        curation=curation,
+        verification=verification,
+        provenance=provenance,
+        style_report=style_report,
+        excerpts=full_text_excerpts(papers),
+    )
     return d, {"pre_revision_flags": pre.get("details") or [], "pre_total": pre.get("total")}
 
 
@@ -134,11 +159,29 @@ def _save(draft: Draft, out_dir: str, stem: str, meta: dict, log_lines: list[str
     with open(os.path.join(out_dir, stem + ".json"), "w", encoding="utf-8") as f:
         json.dump(draft.to_dict(), f, ensure_ascii=False, indent=1)
     with open(os.path.join(out_dir, stem + ".md"), "w", encoding="utf-8") as f:
-        f.write(render_markdown(draft.article, draft.papers, draft.topic, draft.curation,
-                                draft.verification, draft.provenance, draft.style_report))
+        f.write(
+            render_markdown(
+                draft.article,
+                draft.papers,
+                draft.topic,
+                draft.curation,
+                draft.verification,
+                draft.provenance,
+                draft.style_report,
+            )
+        )
     with open(os.path.join(out_dir, stem + ".html"), "w", encoding="utf-8") as f:
-        f.write(render_article(draft.article, draft.papers, draft.topic, draft.curation,
-                               draft.verification, draft.provenance, draft.style_report))
+        f.write(
+            render_article(
+                draft.article,
+                draft.papers,
+                draft.topic,
+                draft.curation,
+                draft.verification,
+                draft.provenance,
+                draft.style_report,
+            )
+        )
     with open(os.path.join(out_dir, stem + ".log"), "w", encoding="utf-8") as f:
         f.write("\n".join(log_lines))
     save_json(os.path.join(out_dir, stem + ".meta.json"), meta)
@@ -156,19 +199,33 @@ def write_one(arm: str, r: int, stem: str) -> str:
     lines: list[str] = []
     with METER.stage(f"e2e:{arm}:r{r}:{stem}"), METER.capture() as calls:
         draft, flags = replay(pool, SONNET, lines.append)
-    _, ctx_chars = None, len(writer_mod._writer_context(pool.topic, pool.papers, "", pool.curation, kind="briefing")[0])
-    meta = {"arm": arm, "run": r, "stem": stem, "usd": round(sum(c["usd"] for c in calls), 5),
-            "calls": [{k: c[k] for k in ("model", "usd", "in", "out", "seconds")} for c in calls],
-            "writer_context_chars": ctx_chars, **flags, **extra}
+    _, ctx_chars = (
+        None,
+        len(writer_mod._writer_context(pool.topic, pool.papers, "", pool.curation, kind="briefing")[0]),
+    )
+    meta = {
+        "arm": arm,
+        "run": r,
+        "stem": stem,
+        "usd": round(sum(c["usd"] for c in calls), 5),
+        "calls": [{k: c[k] for k in ("model", "usd", "in", "out", "seconds")} for c in calls],
+        "writer_context_chars": ctx_chars,
+        **flags,
+        **extra,
+    }
     _save(draft, out_dir, stem, meta, lines)
-    return (f"done {arm}_r{r} {short(stem):11} ${meta['usd']:.3f} calls={len(calls)} "
-            f"ctx={ctx_chars} flags_pre={len(flags['pre_revision_flags'])} cited={len(draft.cited_refs)}")
+    return (
+        f"done {arm}_r{r} {short(stem):11} ${meta['usd']:.3f} calls={len(calls)} "
+        f"ctx={ctx_chars} flags_pre={len(flags['pre_revision_flags'])} cited={len(draft.cited_refs)}"
+    )
 
 
 def cmd_write(argv):
     stems = [slug(p) for p in pool_paths()]
     only = os.environ.get("E2E_ONLY")
-    jobs = [("jev", r, s) for r in JEV_RUNS for s in stems] + [("base", r, s) for r in BASE_RUNS for s in stems]
+    jobs = [("jev", r, s) for r in JEV_RUNS for s in stems] + [
+        ("base", r, s) for r in BASE_RUNS for s in stems
+    ]
     if only:
         jobs = [j for j in jobs if f"{j[0]}_r{j[1]}" in only.split(",") or short(j[2]) in only.split(",")]
     # base run 0 is the shipped final2 briefing
@@ -203,6 +260,7 @@ def _run_dirs():
 
 def cmd_judge(argv):
     import brief_eval as be
+
     jobs = []
     for d in _run_dirs():
         for n in sorted(os.listdir(os.path.join(E2E, d))):
@@ -230,18 +288,22 @@ PAIRS = [("base_r0", "jev_r1"), ("base_r1", "jev_r2"), ("base_r0", "base_r1")]
 
 def cmd_compare(argv):
     import brief_eval as be
+
     jobs = []
     for a, b in PAIRS:
         for p in pool_paths():
             s = slug(p)
             out = os.path.join(E2E, b, f"{s}.{a}-vs-{b}.pair.json")
-            if not os.path.exists(out) and all(os.path.exists(os.path.join(E2E, x, s + ".json")) for x in (a, b)):
+            if not os.path.exists(out) and all(
+                os.path.exists(os.path.join(E2E, x, s + ".json")) for x in (a, b)
+            ):
                 jobs.append((a, b, s, out))
 
     def one(job):
         a, b, s, out = job
-        res = be.compare_pair(load_draft(os.path.join(E2E, a, s + ".json")),
-                              load_draft(os.path.join(E2E, b, s + ".json")))
+        res = be.compare_pair(
+            load_draft(os.path.join(E2E, a, s + ".json")), load_draft(os.path.join(E2E, b, s + ".json"))
+        )
         save_json(out, res)
         return f"{a} vs {b} {short(s)}: {res['ab']['preferred']}/{res['ba']['preferred']}"
 
@@ -259,12 +321,22 @@ from typesafe_sdk import Choice  # noqa: E402
 
 FIG_SCHEMA = {
     "type": "object",
-    "properties": {"verdicts": {"type": "array", "items": {
-        "type": "object",
-        "properties": {"id": {"type": "integer"},
-                       "verdict": {"type": "string", "enum": ["stated", "derived", "absent"]}},
-        "required": ["id", "verdict"], "additionalProperties": False}}},
-    "required": ["verdicts"], "additionalProperties": False,
+    "properties": {
+        "verdicts": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "id": {"type": "integer"},
+                    "verdict": {"type": "string", "enum": ["stated", "derived", "absent"]},
+                },
+                "required": ["id", "verdict"],
+                "additionalProperties": False,
+            },
+        }
+    },
+    "required": ["verdicts"],
+    "additionalProperties": False,
 }
 FIG_SYSTEM = (
     "A deterministic checker could not find each figure below, as written, in the "
@@ -275,12 +347,15 @@ FIG_SYSTEM = (
     '- "derived": the value is a simple derivation of stated numbers (a difference, '
     "a sum, a ratio) the material plainly supports.\n"
     '- "absent": the material does not give this value for this claim.\n'
-    "Use only the material shown.")
+    "Use only the material shown."
+)
 
 FIG_Q = Choice(
-    instructions=("A checker could not find `figure`, as written, in `material` (the "
-                  "sources `sentence` cites). Does `material` give this value for the "
-                  "claim in `sentence`?"),
+    instructions=(
+        "A checker could not find `figure`, as written, in `material` (the "
+        "sources `sentence` cites). Does `material` give this value for the "
+        "claim in `sentence`?"
+    ),
     criteria={
         "absent": "The material does not give this value for this claim.",
         "stated": "The material states this value in another format (rounding, proportion vs percent, words, a differently written range).",
@@ -303,13 +378,21 @@ def _flag_items():
                 for i in f["cited"]:
                     p = draft.papers[i - 1]
                     mats.append(f"SOURCE [{i}] {p.title}\n{p.abstract or ''}\n{shown.get(i, '')}")
-                items.append({"id": f"{d}/{n[:-10]}/{j}", "figure": f["figure"], "kind": f["kind"],
-                              "sentence": f["sentence"], "material": "\n\n".join(mats)})
+                items.append(
+                    {
+                        "id": f"{d}/{n[:-10]}/{j}",
+                        "figure": f["figure"],
+                        "kind": f["kind"],
+                        "sentence": f["sentence"],
+                        "material": "\n\n".join(mats),
+                    }
+                )
     return items
 
 
 def cmd_figures(argv):
     from articlegen.llm import generate_json
+
     path = os.path.join(OUT, "figures.json")
     doc = load_json(path, {})
     items = doc.get("items") or _flag_items()
@@ -320,11 +403,23 @@ def cmd_figures(argv):
         return
     if "jev" not in doc:
         with METER.stage("figures:jev"), METER.capture() as calls:
+
             def ask(it):
                 from common import choice
-                lab, conf, probs = choice(jev({"figure": it["figure"], "sentence": it["sentence"],
-                                               "material": it["material"][:60000]}, {"v": FIG_Q}), "v")
+
+                lab, conf, probs = choice(
+                    jev(
+                        {
+                            "figure": it["figure"],
+                            "sentence": it["sentence"],
+                            "material": it["material"][:60000],
+                        },
+                        {"v": FIG_Q},
+                    ),
+                    "v",
+                )
                 return it["id"], {"verdict": lab, "conf": conf, "probs": probs}
+
             with cf.ThreadPoolExecutor(max_workers=8) as ex:
                 doc["jev"] = dict(ex.map(METER.staged(ask), items))
         doc["jev_usd"] = sum(c["usd"] for c in calls)
@@ -336,10 +431,11 @@ def cmd_figures(argv):
         groups = {}
         for it in items:
             groups.setdefault(it["id"].rsplit("/", 1)[0], []).append(it)
-        for g, its in groups.items():
+        for _g, its in groups.items():
             prompt = "\n\n".join(
                 f"=== FLAG {k} ===\nFigure: {it['figure']}\nSentence: {it['sentence']}\nCited material:\n{it['material']}"
-                for k, it in enumerate(its, start=1))
+                for k, it in enumerate(its, start=1)
+            )
             with METER.stage(f"figures:{key}"), METER.capture() as calls:
                 res = generate_json(prompt, FIG_SCHEMA, system=FIG_SYSTEM, model=model)
             usd += sum(c["usd"] for c in calls)
@@ -356,11 +452,13 @@ def cmd_figures(argv):
 
 def _gold_rel(stem, hand):
     import relevance as R
+
     return R.gold(load_json(os.path.join(OUT, "relevance.json")), stem, hand)
 
 
 def _gold_design(stem, hand):
     import design as D
+
     return D.gold(load_json(os.path.join(OUT, "design.json")), stem, hand)
 
 
@@ -379,13 +477,16 @@ def source_quality(draft: Draft, stem: str) -> dict:
         "cited_gold_tangential": sum(1 for x in lab if x == "tangential"),
         "cited_gold_unknown": sum(1 for x in lab if x is None),
         "gold_direct_in_pool": len(gold_direct),
-        "gold_direct_coverage": round(len(gold_direct & set(cited)) / len(gold_direct), 3) if gold_direct else None,
+        "gold_direct_coverage": round(len(gold_direct & set(cited)) / len(gold_direct), 3)
+        if gold_direct
+        else None,
         "cited_synthesis_or_trial": sum(1 for x in des if x in ("synthesis", "trial")),
     }
 
 
 def cmd_score(argv):
     import brief_eval as be
+
     rows = {}
     for d in _run_dirs():
         for n in sorted(os.listdir(os.path.join(E2E, d))):
@@ -396,13 +497,17 @@ def cmd_score(argv):
             meta = load_json(os.path.join(E2E, d, stem + ".meta.json"), {})
             draft = load_draft(os.path.join(E2E, d, stem + ".json"))
             rows.setdefault(d, {})[stem] = {
-                "overall": j["judge"]["overall"], "scores": j["judge"]["scores"],
+                "overall": j["judge"]["overall"],
+                "scores": j["judge"]["scores"],
                 "unsupported": len(j["judge"].get("unsupported_claims") or []),
-                "usd": meta.get("usd"), "writer_context_chars": meta.get("writer_context_chars"),
+                "usd": meta.get("usd"),
+                "writer_context_chars": meta.get("writer_context_chars"),
                 "flags_pre": len(meta.get("pre_revision_flags") or []),
                 "flags_after": len((draft.verification or {}).get("unverified") or [])
                 + len((draft.verification or {}).get("misattributed") or []),
-                **source_quality(draft, stem), "metrics": j["metrics"]}
+                **source_quality(draft, stem),
+                "metrics": j["metrics"],
+            }
     pairs = {}
     for a, b in PAIRS:
         votes = {"A": 0, "B": 0, "tie": 0}
@@ -420,28 +525,49 @@ def cmd_score(argv):
     for d, per in rows.items():
         vals = list(per.values())
 
-        def mean(k):
-            xs = [v[k] for v in vals if v.get(k) is not None]
+        def mean(k, rows_vals=vals):
+            xs = [v[k] for v in rows_vals if v.get(k) is not None]
             return round(sum(xs) / len(xs), 3) if xs else None
-        summary[d] = {k: mean(k) for k in ("overall", "unsupported", "usd", "writer_context_chars",
-                                            "flags_pre", "flags_after", "cited", "cited_gold_direct",
-                                            "cited_gold_tangential", "gold_direct_coverage",
-                                            "cited_synthesis_or_trial")}
-        summary[d]["dims"] = {k: round(sum(v["scores"][k] for v in vals) / len(vals), 2)
-                              for k in be.DIMENSIONS}
+
+        summary[d] = {
+            k: mean(k)
+            for k in (
+                "overall",
+                "unsupported",
+                "usd",
+                "writer_context_chars",
+                "flags_pre",
+                "flags_after",
+                "cited",
+                "cited_gold_direct",
+                "cited_gold_tangential",
+                "gold_direct_coverage",
+                "cited_synthesis_or_trial",
+            )
+        }
+        summary[d]["dims"] = {
+            k: round(sum(v["scores"][k] for v in vals) / len(vals), 2) for k in be.DIMENSIONS
+        }
         summary[d]["n"] = len(vals)
     out = {"rows": rows, "summary": summary, "pairs": pairs}
     save_json(os.path.join(OUT, "e2e_scores.json"), out)
     for d, s in summary.items():
-        print(f"{d:8} n={s['n']} overall {s['overall']} unsup {s['unsupported']} ${s['usd']} "
-              f"ctx {s['writer_context_chars']} cited {s['cited']} gold-direct-cited {s['cited_gold_direct']} "
-              f"tang-cited {s['cited_gold_tangential']} direct-coverage {s['gold_direct_coverage']} "
-              f"syn/trial {s['cited_synthesis_or_trial']} flags {s['flags_pre']}->{s['flags_after']}")
+        print(
+            f"{d:8} n={s['n']} overall {s['overall']} unsup {s['unsupported']} ${s['usd']} "
+            f"ctx {s['writer_context_chars']} cited {s['cited']} gold-direct-cited {s['cited_gold_direct']} "
+            f"tang-cited {s['cited_gold_tangential']} direct-coverage {s['gold_direct_coverage']} "
+            f"syn/trial {s['cited_synthesis_or_trial']} flags {s['flags_pre']}->{s['flags_after']}"
+        )
     for k, v in pairs.items():
         print(f"{k}: {v['votes']}")
 
 
 def main(argv):
     cmd = argv[0] if argv else "score"
-    {"write": cmd_write, "judge": cmd_judge, "compare": cmd_compare,
-     "figures": cmd_figures, "score": cmd_score}[cmd](argv[1:])
+    {
+        "write": cmd_write,
+        "judge": cmd_judge,
+        "compare": cmd_compare,
+        "figures": cmd_figures,
+        "score": cmd_score,
+    }[cmd](argv[1:])

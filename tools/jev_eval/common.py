@@ -34,15 +34,15 @@ RUNS = os.path.join(ROOT, "evals", "runs")
 OUT = os.path.join(ROOT, "evals", "jev")
 os.makedirs(OUT, exist_ok=True)
 
-JEV_MODEL = "jev-1.14.0"          # pinned: jev-latest moves
-JEV_PRICE_IN = 0.042 / 1e6        # $/input token; output is free (docs.typesafe.ai/models)
+JEV_MODEL = "jev-1.14.0"  # pinned: jev-latest moves
+JEV_PRICE_IN = 0.042 / 1e6  # $/input token; output is free (docs.typesafe.ai/models)
 
-LUNA = "openai/gpt-5.6-luna"            # hosted planner/curator today
-HAIKU = "anthropic/claude-haiku-5.5"    # cheapest Claude, extra LLM arm
+LUNA = "openai/gpt-5.6-luna"  # hosted planner/curator today
+HAIKU = "anthropic/claude-haiku-5.5"  # cheapest Claude, extra LLM arm
 SONNET = "anthropic/claude-sonnet-5.5"  # hosted writer today
-OPUS5 = "anthropic/claude-opus-5"       # CLI default today
-OPUS55 = "anthropic/claude-opus-5.5"    # reference A
-FABLE = "anthropic/claude-fable-5.1"    # reference B
+OPUS5 = "anthropic/claude-opus-5"  # CLI default today
+OPUS55 = "anthropic/claude-opus-5.5"  # reference A
+FABLE = "anthropic/claude-fable-5.1"  # reference B
 
 BUDGET_USD = float(os.environ.get("JEV_EVAL_BUDGET", "14.9"))
 LEDGER = os.path.join(OUT, "ledger.jsonl")
@@ -85,11 +85,17 @@ class Meter:
         if self.spent + upcoming > BUDGET_USD:
             raise BudgetExceeded(f"spent ${self.spent:.3f} of ${BUDGET_USD:.2f}")
 
-    def record(self, provider: str, model: str, usd: float, tin: int, tout: int,
-               seconds: float) -> None:
-        row = {"t": time.time(), "stage": self.stage_name, "provider": provider,
-               "model": model, "usd": usd, "in": tin, "out": tout,
-               "seconds": round(seconds, 2)}
+    def record(self, provider: str, model: str, usd: float, tin: int, tout: int, seconds: float) -> None:
+        row = {
+            "t": time.time(),
+            "stage": self.stage_name,
+            "provider": provider,
+            "model": model,
+            "usd": usd,
+            "in": tin,
+            "out": tout,
+            "seconds": round(seconds, 2),
+        }
         with self._lock:
             self.spent += usd
             with open(LEDGER, "a", encoding="utf-8") as f:
@@ -118,6 +124,7 @@ class Meter:
         def run(*a, **kw):
             with self.stage(name):
                 return fn(*a, **kw)
+
         return run
 
 
@@ -140,11 +147,14 @@ def _install_openrouter_meter() -> None:
             try:
                 data = res.json()
                 usage = data.get("usage") or {}
-                METER.record("openrouter", data.get("model") or (kw.get("json") or {}).get("model", "?"),
-                             float(usage.get("cost") or 0.0),
-                             int(usage.get("prompt_tokens") or 0),
-                             int(usage.get("completion_tokens") or 0),
-                             time.time() - t0)
+                METER.record(
+                    "openrouter",
+                    data.get("model") or (kw.get("json") or {}).get("model", "?"),
+                    float(usage.get("cost") or 0.0),
+                    int(usage.get("prompt_tokens") or 0),
+                    int(usage.get("completion_tokens") or 0),
+                    time.time() - t0,
+                )
             except Exception:  # noqa: BLE001 - a meter must never break the call
                 pass
         return res
@@ -166,6 +176,7 @@ def client():
     with _CLIENT_LOCK:
         if _CLIENT is None:
             from typesafe_sdk import TypeSafeClient
+
             _CLIENT = TypeSafeClient(timeout=180.0)
         return _CLIENT
 
@@ -198,6 +209,7 @@ def choice(resp, key: str) -> tuple[str, float, dict]:
 
 
 # ------------------------------------------------------------------- pools
+
 
 def pool_paths() -> list[str]:
     return sorted(glob.glob(os.path.join(POOLS, "*.json")))
@@ -245,6 +257,7 @@ def save_json(path: str, data) -> None:
 
 # ----------------------------------------------------------------- scoring
 
+
 def confusion(gold: dict, pred: dict, labels) -> dict:
     m = {g: {p: 0 for p in labels} for g in labels}
     for k, g in gold.items():
@@ -270,9 +283,12 @@ def summary(gold: dict, pred: dict, labels, cost_matrix: dict | None = None) -> 
     keys = [k for k in gold if k in pred]
     n = len(keys)
     agree = sum(1 for k in keys if gold[k] == pred[k])
-    out = {"n": n, "accuracy": round(agree / n, 4) if n else 0.0,
-           "kappa": round(kappa(gold, pred, labels), 4),
-           "confusion": confusion(gold, pred, labels)}
+    out = {
+        "n": n,
+        "accuracy": round(agree / n, 4) if n else 0.0,
+        "kappa": round(kappa(gold, pred, labels), 4),
+        "confusion": confusion(gold, pred, labels),
+    }
     for lab in labels:
         held = [k for k in keys if gold[k] == lab]
         called = [k for k in keys if pred[k] == lab]
@@ -305,7 +321,7 @@ def loo_tune(topics: list[str], grid: list[dict], evaluate) -> dict:
 
 def grid(**axes) -> list[dict]:
     keys = list(axes)
-    return [dict(zip(keys, vals)) for vals in itertools.product(*(axes[k] for k in keys))]
+    return [dict(zip(keys, vals, strict=True)) for vals in itertools.product(*(axes[k] for k in keys))]
 
 
 def stage_costs(prefix: str = "") -> dict:
@@ -324,5 +340,7 @@ def stage_costs(prefix: str = "") -> dict:
             t["in"] += r["in"]
             t["out"] += r["out"]
             t["seconds"] += r["seconds"]
-    return {k: {kk: (round(vv, 5) if isinstance(vv, float) else vv) for kk, vv in v.items()}
-            for k, v in sorted(tot.items())}
+    return {
+        k: {kk: (round(vv, 5) if isinstance(vv, float) else vv) for kk, vv in v.items()}
+        for k, v in sorted(tot.items())
+    }

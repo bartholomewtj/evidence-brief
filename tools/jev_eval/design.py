@@ -16,13 +16,27 @@ from __future__ import annotations
 import concurrent.futures as cf
 import os
 
+from common import (
+    HAIKU,
+    LUNA,
+    METER,
+    OPUS55,
+    OUT,
+    SONNET,
+    choice,
+    jev,
+    load_draft,
+    load_json,
+    pool_paths,
+    save_json,
+    short,
+    slug,
+    summary,
+)
 from typesafe_sdk import Choice
 
 from articlegen.llm import generate_json
 from articlegen.sources import classify_design
-
-from common import (HAIKU, LUNA, METER, OPUS55, OUT, SONNET, choice, jev, load_draft,
-                    load_json, pool_paths, save_json, short, slug, summary)
 
 PATH = os.path.join(OUT, "design.json")
 ABSTRACT_CHARS = 1500
@@ -41,40 +55,66 @@ DEFS = {
 LABELS = tuple(DEFS)
 # GRADE starts randomised evidence high and observational low; what matters
 # downstream is which tier a paper lands in.
-TIER = {"synthesis": "synthesis", "trial": "trial", "observational": "observational",
-        "qualitative": "weak", "case": "weak", "scoping": "review", "narrative": "review",
-        "consensus": "review", "other": "weak"}
+TIER = {
+    "synthesis": "synthesis",
+    "trial": "trial",
+    "observational": "observational",
+    "qualitative": "weak",
+    "case": "weak",
+    "scoping": "review",
+    "narrative": "review",
+    "consensus": "review",
+    "other": "weak",
+}
 TIERS = ("synthesis", "trial", "observational", "review", "weak")
 
-SYSTEM = ("You classify the study design of each paper from its title, venue, index "
-          "publication types and abstract. Use exactly one label per paper:\n"
-          + "\n".join(f'- "{k}": {v}' for k, v in DEFS.items())
-          + "\nJudge what the paper itself did, not the designs it discusses.")
+SYSTEM = (
+    "You classify the study design of each paper from its title, venue, index "
+    "publication types and abstract. Use exactly one label per paper:\n"
+    + "\n".join(f'- "{k}": {v}' for k, v in DEFS.items())
+    + "\nJudge what the paper itself did, not the designs it discusses."
+)
 
 SCHEMA = {
     "type": "object",
-    "properties": {"labels": {"type": "array", "items": {
-        "type": "object",
-        "properties": {"index": {"type": "integer"},
-                       "design": {"type": "string", "enum": list(LABELS)}},
-        "required": ["index", "design"], "additionalProperties": False}}},
-    "required": ["labels"], "additionalProperties": False,
+    "properties": {
+        "labels": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "index": {"type": "integer"},
+                    "design": {"type": "string", "enum": list(LABELS)},
+                },
+                "required": ["index", "design"],
+                "additionalProperties": False,
+            },
+        }
+    },
+    "required": ["labels"],
+    "additionalProperties": False,
 }
 
 
 def _record(i, p) -> dict:
-    return {"index": i, "title": p.title or "", "venue": p.venue or "",
-            "publication_types": list(p.publication_types or []),
-            "abstract": (p.abstract or "")[:ABSTRACT_CHARS]}
+    return {
+        "index": i,
+        "title": p.title or "",
+        "venue": p.venue or "",
+        "publication_types": list(p.publication_types or []),
+        "abstract": (p.abstract or "")[:ABSTRACT_CHARS],
+    }
 
 
 def _prompt(papers) -> str:
     blocks = []
     for i, p in enumerate(papers, start=1):
         r = _record(i, p)
-        blocks.append(f"PAPER {i}\nTitle: {r['title']}\nVenue: {r['venue']}\n"
-                      f"Publication types: {', '.join(r['publication_types']) or 'none'}\n"
-                      f"Abstract: {r['abstract']}")
+        blocks.append(
+            f"PAPER {i}\nTitle: {r['title']}\nVenue: {r['venue']}\n"
+            f"Publication types: {', '.join(r['publication_types']) or 'none'}\n"
+            f"Abstract: {r['abstract']}"
+        )
     return "Label the design of every paper below.\n\n" + "\n\n".join(blocks)
 
 
@@ -89,26 +129,48 @@ def _run_llm(doc, key, model):
         stem, draft = item
         with METER.stage(f"design:{key}:{stem}"), METER.capture() as calls:
             res = generate_json(_prompt(draft.papers), SCHEMA, system=SYSTEM, model=model)
-        labels = {str(x["index"]): x["design"] for x in res.get("labels") or []
-                  if isinstance(x.get("index"), int) and x.get("design") in LABELS}
-        return stem, {"labels": labels, "usd": round(sum(c["usd"] for c in calls), 5),
-                      "served_by": sorted({c["model"] for c in calls})}
+        labels = {
+            str(x["index"]): x["design"]
+            for x in res.get("labels") or []
+            if isinstance(x.get("index"), int) and x.get("design") in LABELS
+        }
+        return stem, {
+            "labels": labels,
+            "usd": round(sum(c["usd"] for c in calls), 5),
+            "served_by": sorted({c["model"] for c in calls}),
+        }
 
     todo = [(s, d) for s, d in _pools() if s not in out]
     with cf.ThreadPoolExecutor(max_workers=5) as ex:
         for stem, res in ex.map(one, todo):
             out[stem] = res
-            print(f"  {key:10} {short(stem):11} {len(res['labels'])} ${res['usd']:.4f} {res['served_by']}",
-                  flush=True)
+            print(
+                f"  {key:10} {short(stem):11} {len(res['labels'])} ${res['usd']:.4f} {res['served_by']}",
+                flush=True,
+            )
             save_json(PATH, doc)
 
 
 QUESTION = Choice(
-    instructions=("What study design did `paper` itself use? Judge from its title, "
-                  "venue, index publication types and abstract — what the authors did, "
-                  "not designs they discuss."),
-    criteria={k: DEFS[k] for k in ("other", "case", "qualitative", "observational",
-                                    "trial", "synthesis", "scoping", "narrative", "consensus")},
+    instructions=(
+        "What study design did `paper` itself use? Judge from its title, "
+        "venue, index publication types and abstract — what the authors did, "
+        "not designs they discuss."
+    ),
+    criteria={
+        k: DEFS[k]
+        for k in (
+            "other",
+            "case",
+            "qualitative",
+            "observational",
+            "trial",
+            "synthesis",
+            "scoping",
+            "narrative",
+            "consensus",
+        )
+    },
 )
 
 
@@ -118,23 +180,28 @@ def cmd_jev(doc):
         if stem in out:
             continue
         with METER.stage(f"design:jev:{stem}"), METER.capture() as calls:
+
             def ask(ip):
                 i, p = ip
                 lab, conf, _ = choice(jev({"paper": _record(i, p)}, {"design": QUESTION}), "design")
                 return str(i), {"label": lab, "conf": conf}
+
             with cf.ThreadPoolExecutor(max_workers=8) as ex:
                 got = dict(ex.map(METER.staged(ask), enumerate(draft.papers, start=1)))
-        out[stem] = {"labels": {k: v["label"] for k, v in got.items()},
-                     "conf": {k: v["conf"] for k, v in got.items()},
-                     "usd": round(sum(c["usd"] for c in calls), 6)}
+        out[stem] = {
+            "labels": {k: v["label"] for k, v in got.items()},
+            "conf": {k: v["conf"] for k, v in got.items()},
+            "usd": round(sum(c["usd"] for c in calls), 6),
+        }
         print(f"  jev        {short(stem):11} ${out[stem]['usd']:.5f}", flush=True)
         save_json(PATH, doc)
 
 
 def cmd_regex(doc):
-    doc["regex"] = {stem: {"labels": {str(i): classify_design(p)
-                                      for i, p in enumerate(d.papers, start=1)}, "usd": 0.0}
-                    for stem, d in _pools()}
+    doc["regex"] = {
+        stem: {"labels": {str(i): classify_design(p) for i, p in enumerate(d.papers, start=1)}, "usd": 0.0}
+        for stem, d in _pools()
+    }
     save_json(PATH, doc)
 
 
@@ -156,10 +223,16 @@ def score(doc, hand=None):
         for stem in sorted(doc["regex"]):
             g = gold(doc, stem, hand)
             pred = doc[arm][stem]["labels"]
-            rows.append({"stem": stem, "usd": doc[arm][stem]["usd"],
-                         "exact": summary(g, pred, LABELS),
-                         "tier": summary({k: TIER[v] for k, v in g.items()},
-                                         {k: TIER[v] for k, v in pred.items()}, TIERS)})
+            rows.append(
+                {
+                    "stem": stem,
+                    "usd": doc[arm][stem]["usd"],
+                    "exact": summary(g, pred, LABELS),
+                    "tier": summary(
+                        {k: TIER[v] for k, v in g.items()}, {k: TIER[v] for k, v in pred.items()}, TIERS
+                    ),
+                }
+            )
         n = sum(r["exact"]["n"] for r in rows)
         res[arm] = {
             "n": n,
@@ -186,8 +259,10 @@ def cmd_score(doc):
     save_json(os.path.join(OUT, "design_scores.json"), res)
     print(f"{'arm':12} {'exact':>6} {'tier':>6} {'trial-rec':>9} {'syn-rec':>8} {'obs-rec':>8} {'$/pool':>8}")
     for arm, r in res.items():
-        print(f"{arm:12} {r['exact_accuracy']:.3f} {r['tier_accuracy']:.3f} {r['trial_recall'] or 0:9.3f} "
-              f"{r['synthesis_recall'] or 0:8.3f} {r['observational_recall'] or 0:8.3f} {r['usd_per_pool']:8.5f}")
+        print(
+            f"{arm:12} {r['exact_accuracy']:.3f} {r['tier_accuracy']:.3f} {r['trial_recall'] or 0:9.3f} "
+            f"{r['synthesis_recall'] or 0:8.3f} {r['observational_recall'] or 0:8.3f} {r['usd_per_pool']:8.5f}"
+        )
 
 
 def main(argv):

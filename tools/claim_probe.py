@@ -68,12 +68,9 @@ from articlegen.sources import full_text_excerpts  # noqa: E402
 from articlegen.verify import _article_sentences, _paper_haystack  # noqa: E402
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-DEFAULT_MANIFEST = os.path.join(REPO_ROOT, "tests", "replays",
-                                 "2026-09-05-night-shift-health-risk.json")
-LABELS_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)),
-                            "claim_probe_labels.json")
-RESULTS_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)),
-                             "claim_probe_results.json")
+DEFAULT_MANIFEST = os.path.join(REPO_ROOT, "tests", "replays", "2026-09-05-night-shift-health-risk.json")
+LABELS_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "claim_probe_labels.json")
+RESULTS_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "claim_probe_results.json")
 
 DEFAULT_MAX_CHARS = 14000
 
@@ -124,6 +121,7 @@ def _tee_tokens(fn):
     captured = io.StringIO()
     real_stderr = sys.stderr
     try:
+
         class Tee:
             def write(self, s):
                 real_stderr.write(s)
@@ -169,12 +167,14 @@ def pairs(draft: Draft, max_chars: int = DEFAULT_MAX_CHARS) -> list[dict]:
         for i in cited:
             paper = draft.papers[i - 1]
             title = paper.title or ""
-            sources.append({
-                "index": i,
-                "title": title,
-                "year": paper.year,
-                "has_full_text": i in shown,
-            })
+            sources.append(
+                {
+                    "index": i,
+                    "title": title,
+                    "year": paper.year,
+                    "has_full_text": i in shown,
+                }
+            )
             haystack = _paper_haystack(paper, shown, i)
             excerpt_parts.append(f"SOURCE [{i}] {title}\n{haystack}")
         excerpt = "\n\n".join(excerpt_parts)
@@ -182,15 +182,17 @@ def pairs(draft: Draft, max_chars: int = DEFAULT_MAX_CHARS) -> list[dict]:
         truncated = excerpt_chars > max_chars
         if truncated:
             excerpt = excerpt[:max_chars]
-        out.append({
-            "id": next_id,
-            "sentence": sentence,
-            "cited": cited,
-            "sources": sources,
-            "excerpt": excerpt,
-            "excerpt_chars": excerpt_chars,
-            "truncated": truncated,
-        })
+        out.append(
+            {
+                "id": next_id,
+                "sentence": sentence,
+                "cited": cited,
+                "sources": sources,
+                "excerpt": excerpt,
+                "excerpt_chars": excerpt_chars,
+                "truncated": truncated,
+            }
+        )
         next_id += 1
     return out
 
@@ -205,8 +207,7 @@ def _prompt(topic: str, record: dict) -> str:
     )
 
 
-def run_probe(records: list[dict], model: str, topic: str = "",
-              generate=generate_json) -> list[dict]:
+def run_probe(records: list[dict], model: str, topic: str = "", generate=generate_json) -> list[dict]:
     """Call `generate` once per record. A seam for tests: pass a stub.
 
     One failed call must not lose the other pairs -- each call is wrapped in
@@ -217,22 +218,26 @@ def run_probe(records: list[dict], model: str, topic: str = "",
         prompt = _prompt(topic, record)
         try:
             reply = generate(prompt, _PROBE_SCHEMA, system=_PROBE_SYSTEM, model=model)
-            results.append({
-                "id": record["id"],
-                "verdict": reply.get("verdict"),
-                "quote": reply.get("quote", ""),
-                "note": reply.get("note", ""),
-                "truncated": record["truncated"],
-                "excerpt_chars": record["excerpt_chars"],
-            })
+            results.append(
+                {
+                    "id": record["id"],
+                    "verdict": reply.get("verdict"),
+                    "quote": reply.get("quote", ""),
+                    "note": reply.get("note", ""),
+                    "truncated": record["truncated"],
+                    "excerpt_chars": record["excerpt_chars"],
+                }
+            )
         except Exception as exc:
-            results.append({
-                "id": record["id"],
-                "verdict": "error",
-                "error": f"{type(exc).__name__}: {exc}"[:200],
-                "truncated": record["truncated"],
-                "excerpt_chars": record["excerpt_chars"],
-            })
+            results.append(
+                {
+                    "id": record["id"],
+                    "verdict": "error",
+                    "error": f"{type(exc).__name__}: {exc}"[:200],
+                    "truncated": record["truncated"],
+                    "excerpt_chars": record["excerpt_chars"],
+                }
+            )
     return results
 
 
@@ -257,15 +262,17 @@ def score(labels: list[dict], results: list[dict]) -> dict:
         if result is None or result.get("verdict") == "error":
             dropped_error.append(pid)
             continue
-        compared.append({
-            "id": pid,
-            "sentence": label.get("sentence", ""),
-            "human": human,
-            "human_reason": label.get("reason", ""),
-            "model": result.get("verdict"),
-            "model_note": result.get("note", ""),
-            "model_quote": result.get("quote", ""),
-        })
+        compared.append(
+            {
+                "id": pid,
+                "sentence": label.get("sentence", ""),
+                "human": human,
+                "human_reason": label.get("reason", ""),
+                "model": result.get("verdict"),
+                "model_note": result.get("note", ""),
+                "model_quote": result.get("quote", ""),
+            }
+        )
 
     def collapse(v: str) -> str:
         return "supported" if v == "supported" else "not supported"
@@ -293,18 +300,20 @@ def _print_pair(record: dict) -> None:
     print(f"\n=== pair {record['id']} ===")
     print(f"cited: {record['cited']}")
     for s in record["sources"]:
-        print(f"  [{s['index']}] {s['title']} ({s['year']}) "
-              f"full_text={'yes' if s['has_full_text'] else 'no'}")
+        print(
+            f"  [{s['index']}] {s['title']} ({s['year']}) full_text={'yes' if s['has_full_text'] else 'no'}"
+        )
     print(f"\nsentence:\n{record['sentence']}")
-    print(f"\nexcerpt ({record['excerpt_chars']} chars"
-          f"{', TRUNCATED' if record['truncated'] else ''}):")
+    print(f"\nexcerpt ({record['excerpt_chars']} chars{', TRUNCATED' if record['truncated'] else ''}):")
     print(record["excerpt"])
 
 
 def _cmd_worksheet(draft: Draft, max_chars: int, force: bool) -> int:
     if os.path.exists(LABELS_PATH) and not force:
-        print(f"{LABELS_PATH} already exists -- refusing to overwrite. "
-              "Pass --force to regenerate it (this destroys any reading already done).")
+        print(
+            f"{LABELS_PATH} already exists -- refusing to overwrite. "
+            "Pass --force to regenerate it (this destroys any reading already done)."
+        )
         return 2
     recs = pairs(draft, max_chars)
     entries = [
@@ -322,18 +331,22 @@ def _cmd_worksheet(draft: Draft, max_chars: int, force: bool) -> int:
         "manifest_stem": os.path.splitext(os.path.basename(DEFAULT_MANIFEST))[0],
         "read_by": None,
         "read_on": None,
-        "note": ("This is a reading done by hand against the excerpt "
-                 "`--show all` prints for each pair, before the model ever "
-                 "ran. The operator may overwrite any `human` label and "
-                 "re-run `--score`; the excerpt itself is not stored here, "
-                 "it is rebuilt from the manifest."),
+        "note": (
+            "This is a reading done by hand against the excerpt "
+            "`--show all` prints for each pair, before the model ever "
+            "ran. The operator may overwrite any `human` label and "
+            "re-run `--score`; the excerpt itself is not stored here, "
+            "it is rebuilt from the manifest."
+        ),
         "entries": entries,
     }
     with open(LABELS_PATH, "w", encoding="utf-8") as f:
         json.dump(doc, f, indent=2)
         f.write("\n")
-    print(f"Wrote {len(entries)} entries to {LABELS_PATH}. "
-          "Read each with --show, fill `human` and `reason`, then --run.")
+    print(
+        f"Wrote {len(entries)} entries to {LABELS_PATH}. "
+        "Read each with --show, fill `human` and `reason`, then --run."
+    )
     return 0
 
 
@@ -342,23 +355,26 @@ def _load_labels() -> dict:
         return json.load(f)
 
 
-def _cmd_run(draft: Draft, model: str, max_chars: int, limit: int | None,
-             allow_unlabelled: bool) -> int:
+def _cmd_run(draft: Draft, model: str, max_chars: int, limit: int | None, allow_unlabelled: bool) -> int:
     if not os.environ.get("OPENROUTER_API_KEY"):
         print("Set OPENROUTER_API_KEY -- the probe calls an OpenRouter slug.")
         return 2
     if not os.path.exists(LABELS_PATH):
-        print(f"{LABELS_PATH} does not exist -- run --worksheet first, then "
-              "read every pair by hand before --run.")
+        print(
+            f"{LABELS_PATH} does not exist -- run --worksheet first, then "
+            "read every pair by hand before --run."
+        )
         return 2
     labels = _load_labels()
     unlabelled = [e["id"] for e in labels["entries"] if e.get("human") is None]
     if unlabelled and not allow_unlabelled:
-        print(f"{len(unlabelled)} pair(s) still have human=null "
-              f"({unlabelled}). Reading the sentences after seeing the "
-              "model's answers anchors the human reading and would make the "
-              "agreement number meaningless. Read them first, or pass "
-              "--allow-unlabelled to override.")
+        print(
+            f"{len(unlabelled)} pair(s) still have human=null "
+            f"({unlabelled}). Reading the sentences after seeing the "
+            "model's answers anchors the human reading and would make the "
+            "agreement number meaningless. Read them first, or pass "
+            "--allow-unlabelled to override."
+        )
         return 2
 
     recs = pairs(draft, max_chars)
@@ -366,11 +382,12 @@ def _cmd_run(draft: Draft, model: str, max_chars: int, limit: int | None,
         recs = recs[:limit]
     truncated_ids = [r["id"] for r in recs if r["truncated"]]
     if truncated_ids:
-        print(f"Truncated excerpt(s) for pair(s) {truncated_ids} at "
-              f"--max-chars={max_chars} -- the model sees less than the writer did.")
+        print(
+            f"Truncated excerpt(s) for pair(s) {truncated_ids} at "
+            f"--max-chars={max_chars} -- the model sees less than the writer did."
+        )
 
-    results, tokens_in, tokens_out = _tee_tokens(
-        lambda: run_probe(recs, model, topic=draft.topic))
+    results, tokens_in, tokens_out = _tee_tokens(lambda: run_probe(recs, model, topic=draft.topic))
 
     doc = {
         "model": model,
@@ -385,8 +402,10 @@ def _cmd_run(draft: Draft, model: str, max_chars: int, limit: int | None,
         json.dump(doc, f, indent=2)
         f.write("\n")
     n_errors = sum(1 for r in results if r["verdict"] == "error")
-    print(f"\nWrote {len(results)} verdicts to {RESULTS_PATH} "
-          f"({n_errors} error(s)). tokens_in={tokens_in} tokens_out={tokens_out}")
+    print(
+        f"\nWrote {len(results)} verdicts to {RESULTS_PATH} "
+        f"({n_errors} error(s)). tokens_in={tokens_in} tokens_out={tokens_out}"
+    )
     return 0
 
 
@@ -409,13 +428,14 @@ def _cmd_score() -> int:
     if report["dropped_error"]:
         print(f"dropped (model error): {report['dropped_error']}")
     print(f"\nexact agreement:     {report['exact']} of {n}")
-    print(f"collapsed agreement: {report['collapsed']} of {n} "
-          "(supported vs not-supported; overreach+unclear merged)")
+    print(
+        f"collapsed agreement: {report['collapsed']} of {n} "
+        "(supported vs not-supported; overreach+unclear merged)"
+    )
 
     print("\nconfusion (human x model):")
-    labels_seen = sorted({*report["confusion"].keys(),
-                          *(k for v in report["confusion"].values() for k in v)})
-    header = "human\\model".ljust(14) + "".join(l.ljust(14) for l in labels_seen)
+    labels_seen = sorted({*report["confusion"].keys(), *(k for v in report["confusion"].values() for k in v)})
+    header = "human\\model".ljust(14) + "".join(lab.ljust(14) for lab in labels_seen)
     print(header)
     for h in labels_seen:
         row = h.ljust(14)
@@ -428,36 +448,39 @@ def _cmd_score() -> int:
         for d in report["disagreements"]:
             print(f"\n  [{d['id']}] {d['sentence']}")
             print(f"    human: {d['human']} -- {d['human_reason']}")
-            print(f"    model: {d['model']} -- {d['model_note']}"
-                  + (f" (quote: {d['model_quote']!r})" if d["model_quote"] else ""))
+            print(
+                f"    model: {d['model']} -- {d['model_note']}"
+                + (f" (quote: {d['model_quote']!r})" if d["model_quote"] else "")
+            )
 
-    print(f"\nn = {n} is too small for a percentage to mean much -- the "
-          "disagreements above are the finding, not the rate.")
+    print(
+        f"\nn = {n} is too small for a percentage to mean much -- the "
+        "disagreements above are the finding, not the rate."
+    )
     return 0
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description=__doc__,
-                                  formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("manifest", nargs="?", default=DEFAULT_MANIFEST,
-                     help="Replay manifest to draw pairs from.")
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument(
+        "manifest", nargs="?", default=DEFAULT_MANIFEST, help="Replay manifest to draw pairs from."
+    )
     mode = ap.add_mutually_exclusive_group(required=True)
-    mode.add_argument("--worksheet", action="store_true",
-                       help="Write the by-hand labels worksheet.")
-    mode.add_argument("--show", metavar="ID_OR_all",
-                       help="Print one pair (by id) or all pairs, offline.")
-    mode.add_argument("--run", action="store_true",
-                       help="Call the model for every pair and write results.")
-    mode.add_argument("--score", action="store_true",
-                       help="Compare labels and results and print the report.")
+    mode.add_argument("--worksheet", action="store_true", help="Write the by-hand labels worksheet.")
+    mode.add_argument("--show", metavar="ID_OR_all", help="Print one pair (by id) or all pairs, offline.")
+    mode.add_argument("--run", action="store_true", help="Call the model for every pair and write results.")
+    mode.add_argument("--score", action="store_true", help="Compare labels and results and print the report.")
     ap.add_argument("--model", default=PROBE_MODEL)
     ap.add_argument("--max-chars", type=int, default=DEFAULT_MAX_CHARS)
-    ap.add_argument("--limit", type=int, default=None,
-                     help="First N pairs only, for a cheap trial run.")
-    ap.add_argument("--force", action="store_true",
-                     help="Allow --worksheet to overwrite an existing labels file.")
-    ap.add_argument("--allow-unlabelled", action="store_true",
-                     help="Allow --run even if some human labels are still null.")
+    ap.add_argument("--limit", type=int, default=None, help="First N pairs only, for a cheap trial run.")
+    ap.add_argument(
+        "--force", action="store_true", help="Allow --worksheet to overwrite an existing labels file."
+    )
+    ap.add_argument(
+        "--allow-unlabelled",
+        action="store_true",
+        help="Allow --run even if some human labels are still null.",
+    )
     args = ap.parse_args()
 
     if args.score:
@@ -487,8 +510,7 @@ def main() -> int:
         return 0
 
     if args.run:
-        return _cmd_run(draft, args.model, args.max_chars, args.limit,
-                         args.allow_unlabelled)
+        return _cmd_run(draft, args.model, args.max_chars, args.limit, args.allow_unlabelled)
 
     return 2
 

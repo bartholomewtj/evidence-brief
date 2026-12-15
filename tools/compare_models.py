@@ -59,13 +59,16 @@ from articlegen.render import render_article, render_markdown  # noqa: E402
 from articlegen.sources import full_text_excerpts  # noqa: E402
 from articlegen.style import check_style  # noqa: E402
 from articlegen.style import errors as style_errors  # noqa: E402
-from articlegen.verify import check_statistics
+
 # `_article_text` is private to `articlegen.verify`, but it is the one place
 # that already covers a briefing's `answer` / `findings` / `unknowns` as well
 # as a review's `sections` and both `key_points` spellings. The local copy
 # below only ever read the review fields, which is why replay mode on the
 # repo's one real manifest (a briefing) used to score every draft as 0 words.
-from articlegen.verify import _article_text  # noqa: E402
+from articlegen.verify import (
+    _article_text,  # noqa: E402
+    check_statistics,
+)
 from articlegen.writer import is_briefing, write_article, write_briefing  # noqa: E402
 
 # OpenRouter list prices, $ per million tokens (input, output). Used only for
@@ -82,10 +85,23 @@ DEFAULT_MODELS = ["anthropic/claude-opus-5", "anthropic/claude-sonnet-5"]
 
 # Where a review adjudicates rather than summarises, these tend to appear. A
 # hint about where to read, never a score.
-CONTRAST = ("however", "in contrast", "by contrast", "whereas", "conversely",
-            "disagree", "disagreement", "conflict", "inconsistent",
-            "at odds", "does not replicate", "failed to replicate",
-            "unlike", "although", "nevertheless")
+CONTRAST = (
+    "however",
+    "in contrast",
+    "by contrast",
+    "whereas",
+    "conversely",
+    "disagree",
+    "disagreement",
+    "conflict",
+    "inconsistent",
+    "at odds",
+    "does not replicate",
+    "failed to replicate",
+    "unlike",
+    "although",
+    "nevertheless",
+)
 
 _USAGE = re.compile(r"\[articlegen\] openrouter \S+ in=(\d+) cached=(\d+) out=(\d+)")
 
@@ -104,6 +120,7 @@ def _tee_tokens(fn):
     captured = io.StringIO()
     real_stderr = sys.stderr
     try:
+
         class Tee:
             def write(self, s):
                 real_stderr.write(s)
@@ -126,9 +143,9 @@ def _tee_tokens(fn):
 
 def run(topic: str, model: str) -> dict:
     print(f"\n=== {model} ===", flush=True)
-    draft, tokens_in, tokens_out = _tee_tokens(lambda: generate_draft(
-        topic, model=model, max_papers=20,
-        log=lambda m: print("  " + m, flush=True)))
+    draft, tokens_in, tokens_out = _tee_tokens(
+        lambda: generate_draft(topic, model=model, max_papers=20, log=lambda m: print("  " + m, flush=True))
+    )
 
     text = _article_text(draft.article)
     sentences = max(1, text.count(". "))
@@ -146,8 +163,7 @@ def run(topic: str, model: str) -> dict:
         "misattributed": len(draft.verification.get("misattributed") or []),
         "figures": draft.verification.get("total", 0),
         "contrast": sum(text.lower().count(c) for c in CONTRAST),
-        "contrast_per_sentence": round(
-            sum(text.lower().count(c) for c in CONTRAST) / sentences, 3),
+        "contrast_per_sentence": round(sum(text.lower().count(c) for c in CONTRAST) / sentences, 3),
         "tokens_in": tokens_in,
         "tokens_out": tokens_out,
     }
@@ -183,8 +199,9 @@ def run_replay(draft: Draft, model: str, manifest_stem: str) -> dict:
     writer_fn = write_briefing if briefing else write_article
 
     def _write():
-        return writer_fn(draft.topic, papers, model=model, style_note="",
-                          curation=draft.curation, api_key=None)
+        return writer_fn(
+            draft.topic, papers, model=model, style_note="", curation=draft.curation, api_key=None
+        )
 
     article, tokens_in, tokens_out = _tee_tokens(_write)
 
@@ -197,14 +214,24 @@ def run_replay(draft: Draft, model: str, manifest_stem: str) -> dict:
     provenance = dict(draft.provenance)
     provenance["model"] = model
     result_draft = Draft(
-        topic=draft.topic, article=article, papers=papers,
-        curation=draft.curation, verification=verification,
-        provenance=provenance, style_report=style_report,
+        topic=draft.topic,
+        article=article,
+        papers=papers,
+        curation=draft.curation,
+        verification=verification,
+        provenance=provenance,
+        style_report=style_report,
         excerpts=new_excerpts,
     )
-    render_args = (result_draft.article, result_draft.papers, result_draft.topic,
-                   result_draft.curation, result_draft.verification,
-                   result_draft.provenance, result_draft.style_report)
+    render_args = (
+        result_draft.article,
+        result_draft.papers,
+        result_draft.topic,
+        result_draft.curation,
+        result_draft.verification,
+        result_draft.provenance,
+        result_draft.style_report,
+    )
     slug = model.replace("/", "-")
     stem = f"{manifest_stem}-replay-{slug}"
     out_dir = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "drafts")
@@ -232,8 +259,7 @@ def run_replay(draft: Draft, model: str, manifest_stem: str) -> dict:
         "misattributed": len(verification.get("misattributed") or []),
         "figures": verification.get("total", 0),
         "contrast": sum(text.lower().count(c) for c in CONTRAST),
-        "contrast_per_sentence": round(
-            sum(text.lower().count(c) for c in CONTRAST) / sentences, 3),
+        "contrast_per_sentence": round(sum(text.lower().count(c) for c in CONTRAST) / sentences, 3),
         "tokens_in": tokens_in,
         "tokens_out": tokens_out,
     }
@@ -249,9 +275,10 @@ def cost(model: str, tokens_in: int, tokens_out: int) -> str:
 def report(results: list[dict]) -> None:
     rows = [
         ("sources cited / fetched", lambda r: f"{r['cited']}/{r['papers']}"),
-        ("direct / related / tangential",
-         lambda r: "/".join(str(r["counts"].get(k, 0))
-                            for k in ("direct", "related", "tangential"))),
+        (
+            "direct / related / tangential",
+            lambda r: "/".join(str(r["counts"].get(k, 0)) for k in ("direct", "related", "tangential")),
+        ),
         ("sections / findings", lambda r: r["sections"]),
         ("body words", lambda r: r["words"]),
         ("figures checked", lambda r: r["figures"]),
@@ -263,8 +290,7 @@ def report(results: list[dict]) -> None:
         ("  per sentence", lambda r: r["contrast_per_sentence"]),
         ("input tokens", lambda r: r["tokens_in"] or "?"),
         ("output tokens", lambda r: r["tokens_out"] or "?"),
-        ("estimated cost",
-         lambda r: cost(r["model"], r["tokens_in"], r["tokens_out"])),
+        ("estimated cost", lambda r: cost(r["model"], r["tokens_in"], r["tokens_out"])),
     ]
     width = max(len(label) for label, _ in rows) + 2
     print("\n" + "=" * 78)
@@ -292,20 +318,21 @@ def _print_replay_header(manifest_path: str, draft: Draft) -> None:
     n_full_text = sum(1 for p in draft.papers if p.full_text)
     print(f"Manifest: {manifest_path}")
     print(f"Topic:    {draft.topic}")
-    print(f"Pool:     {len(draft.papers)} papers "
-          f"(direct {counts.get('direct', 0)}, related {counts.get('related', 0)}, "
-          f"tangential {counts.get('tangential', 0)}); "
-          f"{n_full_text} carry full text")
-    print("Replay mode: raw writer output only, no revision pass — see the "
-          "module docstring.")
+    print(
+        f"Pool:     {len(draft.papers)} papers "
+        f"(direct {counts.get('direct', 0)}, related {counts.get('related', 0)}, "
+        f"tangential {counts.get('tangential', 0)}); "
+        f"{n_full_text} carry full text"
+    )
+    print("Replay mode: raw writer output only, no revision pass — see the module docstring.")
 
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("topic", nargs="?",
-                     help="Topic to search and write from scratch.")
-    ap.add_argument("--replay", metavar="PATH",
-                     help="Rerun the writer on a saved run manifest instead of searching.")
+    ap.add_argument("topic", nargs="?", help="Topic to search and write from scratch.")
+    ap.add_argument(
+        "--replay", metavar="PATH", help="Rerun the writer on a saved run manifest instead of searching."
+    )
     ap.add_argument("--models", nargs="+", default=DEFAULT_MODELS)
     args = ap.parse_args()
 
