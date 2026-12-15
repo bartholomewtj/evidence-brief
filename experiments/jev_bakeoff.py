@@ -1,12 +1,12 @@
 #!/usr/bin/env python
 """Bake off Jev against the live curator and the claim probe, over N local runs.
 
-    python tools/jev_bakeoff.py --smoke
-    python tools/jev_bakeoff.py --runs 10
+    python experiments/jev_bakeoff.py --smoke
+    python experiments/jev_bakeoff.py --runs 10
 
 The paper pool and the 12 claim sentences are frozen from
 `tests/replays/2026-09-05-night-shift-health-risk.json` and
-`tools/claim_probe_labels.json`. Nothing is re-searched. Each run calls:
+`experiments/claim_probe_labels.json`. Nothing is re-searched. Each run calls:
 
 1. `curate_sources` (current LLM curator, default Opus via OpenRouter)
 2. Jev Choice, one question per paper, batched in one TypeSafe request
@@ -17,7 +17,7 @@ Acceptance for (1) is the same rule as `compare_curation.py`: `direct` and
 `tangential` must both be stable against the LLM labels. (2) is scored against
 the hand labels, the same way `claim_probe.py --score` does.
 
-Writes `tools/jev_bakeoff_results.json` after every run so a stop is not a loss.
+Writes `experiments/jev_bakeoff_results.json` after every run so a stop is not a loss.
 """
 
 from __future__ import annotations

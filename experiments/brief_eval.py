@@ -5,16 +5,16 @@ Three steps, each resumable:
 
     # 1. Freeze: one full pipeline run per topic. The manifest is the pool
     #    (records, labels, full text) and its article is the shipped baseline.
-    python tools/brief_eval.py freeze --topics tools/brief_eval_topics.json --out POOLS
+    python experiments/brief_eval.py freeze --topics experiments/brief_eval_topics.json --out POOLS
 
     # 2. Write: replay only the writer + style + figure gates on each pool.
     #    The pool is identical across variants, so the writer is the variable.
-    python tools/brief_eval.py write --pools POOLS --out RUNS/variant --model openai/gpt-5.6-luna
+    python experiments/brief_eval.py write --pools POOLS --out RUNS/variant --model openai/gpt-5.6-luna
 
     # 3. Judge: a blind rubric score per briefing, and a pairwise preference
     #    between two variants with the order swapped to cancel position bias.
-    python tools/brief_eval.py judge --runs RUNS/variant
-    python tools/brief_eval.py compare --a RUNS/base --b RUNS/variant
+    python experiments/brief_eval.py judge --runs RUNS/variant
+    python experiments/brief_eval.py compare --a RUNS/base --b RUNS/variant
 
 The judge is `cli:opus` by default, so scoring is drawn from a Claude
 subscription rather than the OpenRouter bill the writer runs on. It sees the

@@ -1,14 +1,14 @@
 #!/usr/bin/env python
 """Jev vs LLM in evidence-brief, on the five frozen eval pools.
 
-    python tools/jev_eval/run.py relevance reference|llm|jev|cascade|score
-    python tools/jev_eval/run.py claims    reference|llm|jev|score
-    python tools/jev_eval/run.py design    reference|llm|jev|score
-    python tools/jev_eval/run.py trim      jev|score
-    python tools/jev_eval/run.py e2e       write|judge|figures|score
-    python tools/jev_eval/run.py handcheck build|apply
-    python tools/jev_eval/run.py report
-    python tools/jev_eval/run.py spend
+    python experiments/jev_eval/run.py relevance reference|llm|jev|cascade|score
+    python experiments/jev_eval/run.py claims    reference|llm|jev|score
+    python experiments/jev_eval/run.py design    reference|llm|jev|score
+    python experiments/jev_eval/run.py trim      jev|score
+    python experiments/jev_eval/run.py e2e       write|judge|figures|score
+    python experiments/jev_eval/run.py handcheck build|apply
+    python experiments/jev_eval/run.py report
+    python experiments/jev_eval/run.py spend
 
 Needs OPENROUTER_API_KEY, TYPESAFE_API_KEY and `pip install typesafe-sdk`.
 Raw results and the cost ledger go to evals/jev/ (gitignored). The budget

@@ -1,11 +1,11 @@
 #!/usr/bin/env python
 """Probe: does a cheap second model catch non-numeric overreach in a claim?
 
-    python tools/claim_probe.py --worksheet          # build the by-hand reading file
-    python tools/claim_probe.py --show all           # print every pair for reading
-    python tools/claim_probe.py --show 3             # print one pair
-    python tools/claim_probe.py --run                # call the model, write results
-    python tools/claim_probe.py --score              # print the agreement report
+    python experiments/claim_probe.py --worksheet          # build the by-hand reading file
+    python experiments/claim_probe.py --show all           # print every pair for reading
+    python experiments/claim_probe.py --show 3             # print one pair
+    python experiments/claim_probe.py --run                # call the model, write results
+    python experiments/claim_probe.py --score              # print the agreement report
 
 All modes default to the one replay fixture
 `tests/replays/2026-09-05-night-shift-health-risk.json`. Pass a different
@@ -37,7 +37,7 @@ paired with the exact haystack (title + abstract + full-text excerpt)
 `check_statistics` already judges them against — so the probe is a second
 opinion on the same units the verifier uses, not on a different split of the
 text. `--worksheet` writes the pairs to a labels file for reading by hand
-*before* the model runs (see `tools/claim_probe_labels.json`); `--run` then
+*before* the model runs (see `experiments/claim_probe_labels.json`); `--run` then
 calls the model; `--score` compares the two, offline.
 """
 
@@ -63,7 +63,7 @@ from articlegen.sources import full_text_excerpts  # noqa: E402
 # same haystack (title + abstract + the full-text excerpt the writer was
 # shown). Rebuilding either by hand would make the probe an opinion about
 # different text, and any disagreement would be about the split rather than
-# the claim. `tools/compare_models.py` imports `verify._article_text` for the
+# the claim. `experiments/compare_models.py` imports `verify._article_text` for the
 # same reason.
 from articlegen.verify import _article_sentences, _paper_haystack  # noqa: E402
 
@@ -110,7 +110,7 @@ deterministic pass -- judge the claim, not the arithmetic. Quote directly \
 from the excerpt, or leave `quote` empty rather than paraphrasing.\
 """
 
-# Mirrors `tools/compare_models.py`'s `_tee_tokens`: run a callable with
+# Mirrors `experiments/compare_models.py`'s `_tee_tokens`: run a callable with
 # stderr teed so the `[articlegen] openrouter ... in=... out=` lines stay
 # watchable AND collectable. A local copy, not an import, per house style for
 # tool scripts (compare_models.py does the same for its own helpers).

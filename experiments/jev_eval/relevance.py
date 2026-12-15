@@ -1,10 +1,10 @@
 """Area A (relevance labelling) and C1 (Jev pre-screen before the LLM curator).
 
-    python tools/jev_eval/run.py relevance reference   # Opus 5.5 + Fable 5.1, once
-    python tools/jev_eval/run.py relevance llm         # Luna x3, Haiku x3, Opus 5 x2
-    python tools/jev_eval/run.py relevance jev         # one Jev request per paper
-    python tools/jev_eval/run.py relevance cascade     # real subset calls for the LOO pick
-    python tools/jev_eval/run.py relevance score
+    python experiments/jev_eval/run.py relevance reference   # Opus 5.5 + Fable 5.1, once
+    python experiments/jev_eval/run.py relevance llm         # Luna x3, Haiku x3, Opus 5 x2
+    python experiments/jev_eval/run.py relevance jev         # one Jev request per paper
+    python experiments/jev_eval/run.py relevance cascade     # real subset calls for the LOO pick
+    python experiments/jev_eval/run.py relevance score
 
 The LLM arms call the production `curate_sources` unchanged, so the prompt is
 the one the site runs. Jev sees the same title/abstract plus the planner's

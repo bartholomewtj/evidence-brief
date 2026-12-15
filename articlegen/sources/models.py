@@ -323,7 +323,7 @@ class Paper:
     # index types and abstract (`writer.label_designs`), one of
     # DESIGN_DISPLAY_ORDER, or "" when no model labelled it. `classify_design`
     # prefers it over the metadata regex, which was right on 40% of the eval
-    # pools' papers against 92-94% for a cheap model (tools/JEV_REPORT.md).
+    # pools' papers against 92-94% for a cheap model (experiments/JEV_REPORT.md).
     design_label: str = ""
 
     def __post_init__(self) -> None:

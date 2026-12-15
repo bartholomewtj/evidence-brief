@@ -1654,7 +1654,7 @@ def test_curation_truncation_is_off_until_measured() -> None:
     # the part worth pinning: overall agreement is the wrong measure, because a
     # run that collapsed every label to "related" would score well on it.
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    harness = open(os.path.join(root, "tools", "compare_curation.py"), encoding="utf-8").read()
+    harness = open(os.path.join(root, "experiments", "compare_curation.py"), encoding="utf-8").read()
     check("the comparison harness exists", "def compare(" in harness)
     check(
         "it runs both curations over the same fetched papers",
@@ -1860,7 +1860,7 @@ def test_model_design_labels_replace_the_regex() -> None:
     the writer's prompt, Table 1 and Fig. 1, and Methods says who chose it.
 
     The regex was right on 40% of the eval pools' papers (most observational
-    studies came out "other"); a cheap model 92-94% (tools/JEV_REPORT.md).
+    studies came out "other"); a cheap model 92-94% (experiments/JEV_REPORT.md).
     """
     from articlegen import pipeline, render, sources, writer
     from articlegen.sources import Paper, classify_design

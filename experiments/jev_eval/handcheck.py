@@ -1,7 +1,7 @@
 """Hand check: Bart judges the items the reference models split on.
 
-    python tools/jev_eval/run.py handcheck build    # writes evals/jev/handcheck.md + cards.json
-    python tools/jev_eval/run.py handcheck apply    # reads evals/jev/hand_answers.txt
+    python experiments/jev_eval/run.py handcheck build    # writes evals/jev/handcheck.md + cards.json
+    python experiments/jev_eval/run.py handcheck apply    # reads evals/jev/hand_answers.txt
 
 Answers file: one `ID: answer` per line (answer = the option word or letter).
 `apply` writes hand_relevance.json / hand_design.json / hand_claims.json, which

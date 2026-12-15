@@ -1,7 +1,7 @@
 """Area C2: trim the writer's context with Jev.
 
-    python tools/jev_eval/run.py trim jev     # passage judgments for full-text excerpts
-    python tools/jev_eval/run.py trim score
+    python experiments/jev_eval/run.py trim jev     # passage judgments for full-text excerpts
+    python experiments/jev_eval/run.py trim score
 
 Two cuts, both judged offline against what three earlier writer runs on the
 same pools (base, final, final2) actually used:

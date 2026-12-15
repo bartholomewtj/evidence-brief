@@ -394,7 +394,15 @@ def test_the_landing_page_leads_with_the_input() -> None:
         "the published-briefings band is gone",
         'href="drafts/"' not in page and "All published briefings" not in page,
     )
-    check("the drafts index still exists on disk", os.path.exists(os.path.join(root, "drafts", "index.html")))
+    # drafts/ is gitignored local output now; the committed showcase is docs/examples/.
+    check(
+        "curated example briefings are committed",
+        all(
+            os.path.exists(os.path.join(root, "docs", "examples", f"{stem}.{ext}"))
+            for stem in ("seclusion-restraint", "co-responder", "ketamine-trd")
+            for ext in ("html", "md")
+        ),
+    )
     wf = open(os.path.join(root, ".github", "workflows", "deploy-pages.yml"), encoding="utf-8").read()
     check("Pages deploy excludes drafts/", "exclude 'drafts'" in wf and "path: '_site'" in wf)
     check("the removed per-draft cards are not left behind", "Recent evidence briefings" not in page)

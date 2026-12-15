@@ -1,9 +1,9 @@
 """Area D1: study-design labels — production regex vs LLMs vs Jev.
 
-    python tools/jev_eval/run.py design reference   # Opus 5.5 + Fable 5.1
-    python tools/jev_eval/run.py design llm         # Luna, Haiku
-    python tools/jev_eval/run.py design jev
-    python tools/jev_eval/run.py design score
+    python experiments/jev_eval/run.py design reference   # Opus 5.5 + Fable 5.1
+    python experiments/jev_eval/run.py design llm         # Luna, Haiku
+    python experiments/jev_eval/run.py design jev
+    python experiments/jev_eval/run.py design score
 
 `sources.classify_design` reads title, venue and index publication types only.
 Its label is printed in Table 1 and handed to the writer as "Design (from index

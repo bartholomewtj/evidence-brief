@@ -1,13 +1,13 @@
 #!/usr/bin/env python
 """Time / cost / quality ladder: several LLMs + Jev, same frozen pool.
 
-    python tools/jev_ladder.py --runs 3
+    python experiments/jev_ladder.py --runs 3
 
 Dumb → smart, same 20 papers and 12 hand-labelled claims as jev_bakeoff.py.
 Curation is scored against the Opus labels from the 10-run bakeoff (stable).
 Claims are scored against the hand labels.
 
-Writes tools/jev_ladder_results.json after every model+run.
+Writes experiments/jev_ladder_results.json after every model+run.
 """
 
 from __future__ import annotations

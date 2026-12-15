@@ -71,14 +71,14 @@ OPENROUTER_PUBLIC_MODEL = "openai/gpt-5.6-luna"
 # The hosted *writer*. Luna still plans the queries, labels relevance and
 # proposes the idea cards; the briefing itself, and its style and figure
 # revisions, are written by this model. Measured on five frozen evidence pools
-# with a blind Opus judge (tools/brief_eval.py, Oct 2026): Sonnet 5.5 beat Luna
+# with a blind Opus judge (experiments/brief_eval.py, Oct 2026): Sonnet 5.5 beat Luna
 # 10-0 pairwise on the same prompt and the same papers, +1.0 on a 10-point
 # overall score, at about $0.25 a briefing against Luna's $0.01. GPT-5.6 Terra,
 # at a similar price, only edged Luna 6-4. Server-chosen, never caller-chosen.
 OPENROUTER_PUBLIC_WRITER_MODEL = "anthropic/claude-sonnet-5.5"
 # The hosted *curator*: relevance labels (and the records the citation passes
 # add) and study-design labels. Measured on the five eval pools against an
-# Opus 5.5 + Fable 5.1 reference (tools/JEV_REPORT.md, Nov 2026): Haiku 5.5
+# Opus 5.5 + Fable 5.1 reference (experiments/JEV_REPORT.md, Nov 2026): Haiku 5.5
 # agreed on 85% of relevance labels against Luna's 69%, at the same ~half a
 # cent a pool; Luna kept off-topic papers as "related", and every one of them
 # then reached the writer. Luna still plans the search and proposes ideas.

@@ -558,7 +558,7 @@ def test_figures_survive_typography() -> None:
     14·5"), and typeset abstracts use the Unicode minus and thin spaces. Each
     of those used to be flagged as unverified or misattributed and bought a
     paid revision: 31 of 34 pre-revision flags on the Oct 2026 eval writes
-    (tools/JEV_REPORT.md). A figure that is genuinely absent must still flag.
+    (experiments/JEV_REPORT.md). A figure that is genuinely absent must still flag.
     """
     from articlegen.sources import Paper
     from articlegen.verify import check_statistics

@@ -9,6 +9,8 @@ One HTML page you can send: the question, a one-sentence verdict and how sure th
 
 **[Open the site](https://bartholomewtj.github.io/evidence-brief/)** — Generating is free on the public site. No key and no account needed. The CLI command is still `articlegen`.
 
+Example briefings (CLI runs, unedited): [seclusion and restraint reduction](https://bartholomewtj.github.io/evidence-brief/docs/examples/seclusion-restraint.html) · [police–clinician co-responder models](https://bartholomewtj.github.io/evidence-brief/docs/examples/co-responder.html) · [durability of ketamine response in treatment-resistant depression](https://bartholomewtj.github.io/evidence-brief/docs/examples/ketamine-trd.html). Markdown copies sit beside them in `docs/examples/`.
+
 ## Run it
 
 On the site: type a theme, pick a question, wait.
@@ -71,7 +73,7 @@ Treat it as a sourced starting point. Follow the links.
 
 ## Opt-in: TypeSafe Jev
 
-Three cheap typed judgments from TypeSafe's Jev, off unless named:
+Jev is TypeSafe's typed-judgment model: it answers structured questions (yes/no, pick one of a list) over text rather than writing prose, at a small fraction of an LLM's price. Three such judgments are available, off unless named:
 
 ```bash
 pip install -e ".[jev]"
@@ -83,17 +85,19 @@ articlegen draft "..." --jev prescreen,trim,passages     # or ARTICLEGEN_JEV=pre
 - `trim`: `related` papers with no results on the question stay in the pool and the counts, but not in the writer's prompt.
 - `passages`: fetched full text is cut to the passages that report results (8,000 characters each). The writer and the figure check read the same cut.
 
-Methods names the model and what it did. Any Jev failure falls back to the LLM-only path. Measured on the five eval pools (`tools/JEV_REPORT.md`, chart `docs/jev-eval.html`): writer input −36% and the writer call −24%, with blind-judged quality unchanged (10–10). Jev is not used to check claims, where it caught none of five overreaches.
+Methods names the model and what it did. Any Jev failure falls back to the LLM-only path. Measured on the five eval pools (`experiments/JEV_REPORT.md`, chart `docs/jev-eval.html`): writer input −36% and the writer call −24%, with blind-judged quality unchanged (10–10). Jev is not used to check claims, where it caught none of five overreaches.
 
 ## Measuring briefing quality
 
-`tools/brief_eval.py` freezes one evidence pool per topic (a full pipeline run), replays only the writer and its two gates on those exact papers, and scores the result with a blind Claude judge: a 1–10 rubric (answer, synthesis, specificity, calibration, faithfulness, coverage, gaps, readability, usefulness) and a pairwise preference judged in both orders.
+Every measurement harness behind the model and design choices, and what each one decided, is indexed in [`experiments/README.md`](experiments/README.md).
+
+`experiments/brief_eval.py` freezes one evidence pool per topic (a full pipeline run), replays only the writer and its two gates on those exact papers, and scores the result with a blind Claude judge: a 1–10 rubric (answer, synthesis, specificity, calibration, faithfulness, coverage, gaps, readability, usefulness) and a pairwise preference judged in both orders.
 
 ```bash
-python tools/brief_eval.py freeze --topics tools/brief_eval_topics.json --out POOLS
-python tools/brief_eval.py write --pools POOLS --out RUNS/new
-python tools/brief_eval.py judge --runs RUNS/new
-python tools/brief_eval.py compare --a RUNS/old --b RUNS/new
+python experiments/brief_eval.py freeze --topics experiments/brief_eval_topics.json --out POOLS
+python experiments/brief_eval.py write --pools POOLS --out RUNS/new
+python experiments/brief_eval.py judge --runs RUNS/new
+python experiments/brief_eval.py compare --a RUNS/old --b RUNS/new
 ```
 
 October 2026, five topics, mean judge score out of 10:
