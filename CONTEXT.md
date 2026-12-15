@@ -9,7 +9,7 @@ Sourced evidence briefings from a question. GitHub `bartholomewtj/evidence-brief
 - `tests/` — offline pytest suite (domain `test_*.py` modules plus `test_journal_conformance.py`, `test_replays.py`, `test_privacy_hygiene.py`)
 - `tools/` — gallery admin CLI
 - `experiments/` — evaluation harnesses and study reports (index: `experiments/README.md`)
-- `docs/` — pipeline diagram, evaluation chart, curated example briefings (`docs/examples/`); the CLI writes new drafts to gitignored `drafts/`
+- `docs/` — pipeline diagram, evaluation chart, curated example briefings (`docs/examples/`), clinical hazard log (`docs/hazard-log.md`); the CLI writes new drafts to gitignored `drafts/`
 - `Dockerfile`, `render.yaml`, `.env.sample` — hosted backend packaging and configuration
 
 ## Standing rules

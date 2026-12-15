@@ -119,6 +119,8 @@ Pairwise, the synthesised briefing beat the old one 10–0, and Sonnet beat Luna
 - Instruct a clinician. Clinical topics carry a "not medical advice" line
 - Auto-queue paywalled cites for a library download. They are logged, not queued
 
+The clinical risks, which ones the code controls and which are still open, are in the [hazard log](docs/hazard-log.md).
+
 ## After a run
 
 ```bash
