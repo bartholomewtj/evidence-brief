@@ -1,7 +1,7 @@
 {
   "model": "openai/gpt-5.6-luna",
   "date": "2026-09-05",
-  "manifest": "C:\\claudeOS\\Projects\\articlegenerator\\tests\\replays\\2026-09-05-night-shift-health-risk.json",
+  "manifest": "tests/replays/2026-09-05-night-shift-health-risk.json",
   "max_chars": 14000,
   "tokens_in": 34806,
   "tokens_out": 1885,

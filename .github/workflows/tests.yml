@@ -37,3 +37,6 @@ jobs:
 
       - name: Manifest replays
         run: python tests/test_replays.py
+
+      - name: Privacy hygiene
+        run: python tests/test_privacy_hygiene.py
