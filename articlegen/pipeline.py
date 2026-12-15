@@ -883,6 +883,535 @@ def _named_source_pass(
     return {"queries": requests, "added": len(new_papers)}
 
 
+# ----------------------------------------------------------------------------
+# Pipeline stages. `generate_draft` runs them in the order the README's "How a
+# briefing is made" lists them; `refresh_draft` and `rerun_draft` reuse the
+# write, full-text and checking stages.
+
+
+@dataclass
+class _SearchPlan:
+    """The planned search: the queries, the core subject, and the idea card's PICO."""
+
+    queries: list[str]
+    core_entity: str
+    source_queries: dict[str, str]
+    pico: dict
+
+
+@dataclass
+class _JevRun:
+    """The opt-in Jev features this run uses, its judgments, and what they changed."""
+
+    features: frozenset[str]
+    judgments: dict[int, dict] | None = None
+    prescreened: int = 0
+    passages_cut: int = 0
+
+
+@dataclass
+class _FullTextRead:
+    """Which cited sources were read in full, and how many came through each fetcher."""
+
+    fetched: list[int]
+    via_papers: int
+    via_europe_pmc: int
+
+
+@dataclass
+class _Writer:
+    """Who writes this run's prose: the composer (briefing or Review), its model, key and style note."""
+
+    compose: Callable[..., dict]
+    long: bool
+    model: str | None
+    api_key: str | None
+    style_note: str = ""
+
+    def write(self, topic: str, papers: list[Paper], curation: dict) -> dict:
+        """One call to the composer, with this run's model, style note and key."""
+        return self.compose(
+            topic,
+            papers,
+            model=self.model,
+            style_note=self.style_note,
+            curation=curation,
+            api_key=self.api_key,
+        )
+
+
+def _plan_search(
+    topic: str,
+    *,
+    model: str | None,
+    api_key: str | None,
+    search_terms: list[str] | None,
+    pico: dict | None,
+    log: Logger,
+) -> _SearchPlan:
+    """Plan queries: turn the question (and any idea card) into search strings."""
+    supplied = clean_search_terms(search_terms)
+    if supplied:
+        log(
+            f"Using {len(supplied)} search term(s) from the idea card: "
+            + "; ".join(supplied)
+            + " (the planner may add one more)"
+        )
+    card_pico = clean_pico(pico)
+    if card_pico:
+        log("Idea card names: " + ", ".join(card_pico))
+    log(f"Planning search queries for: {topic}")
+    source_queries: dict[str, str] = {}
+    queries, core_entity = plan_queries(
+        topic,
+        model=model,
+        api_key=api_key,
+        search_terms=supplied,
+        pico=card_pico,
+        log=log,
+        source_queries=source_queries,
+    )
+    log("Queries: " + "; ".join(queries) + (f"  (core: {core_entity})" if core_entity else ""))
+    return _SearchPlan(
+        queries=queries, core_entity=core_entity, source_queries=source_queries, pico=card_pico
+    )
+
+
+def _search(
+    topic: str, plan: _SearchPlan, *, max_papers: int, log: Logger
+) -> tuple[list[Paper], list[dict], set[str]]:
+    """Search: gather the candidate pool; raise NoPapersFound if it comes back empty.
+
+    Returns (papers, per-source outcomes, sources exhausted this run).
+    """
+    log("Fetching journal articles...")
+    outcomes: list[dict] = []
+    exhausted: set[str] = set()
+    # Hosted has no Semantic Scholar key; the 30s patient wait never recovers
+    # it from Render's shared IP and spends a third of the proxy window.
+    hosted = os.environ.get("ARTICLEGEN_STATELESS", "").strip().lower() in ("1", "true", "yes")
+    papers = gather_evidence(
+        plan.queries,
+        max_papers=max_papers,
+        topic=topic,
+        core_entity=plan.core_entity,
+        log=log,
+        outcomes=outcomes,
+        exhausted=exhausted,
+        patient=not hosted,
+        pubmed_query=plan.source_queries.get("pubmed", ""),
+    )
+    if not papers:
+        failures = [o for o in outcomes if o["error"]]
+        if len(failures) == len(outcomes) and outcomes:
+            reasons = sorted({f"{o['source']}: {o['error']}" for o in failures})
+            raise NoPapersFound(
+                "The scholarly APIs did not respond, so no evidence could be gathered. "
+                "This is not a problem with the topic. " + "; ".join(reasons),
+                sources_failed=True,
+            )
+        raise NoPapersFound(
+            "No papers with abstracts were found for this topic. Try a broader or "
+            "differently worded topic — or wait a minute and retry, since the open "
+            "APIs throttle under load."
+        )
+    log(f"Collected {len(papers)} candidate papers.")
+    # Feeds the pre-flight memo: a server that has heard from a source this
+    # recently has no reason to spend a probe on the next request.
+    _note_sources_answered()
+    return papers, outcomes, exhausted
+
+
+def _start_jev(
+    topic: str, core_entity: str, papers: list[Paper], jev: list[str] | str | None, log: Logger
+) -> _JevRun:
+    """Resolve the opt-in Jev features and, when any are on, judge every candidate record."""
+    jev_on = jev_mod.features(jev)
+    judgments = None
+    if jev_on:
+        reason = jev_mod.unavailable_reason()
+        if reason:
+            log(f"Jev ({', '.join(sorted(jev_on))}) was requested but {reason}; running without it.")
+            jev_on = frozenset()
+        else:
+            log(f"Jev ({', '.join(sorted(jev_on))}): judging {len(papers)} candidate records...")
+            judgments = jev_mod.judge_papers(topic, core_entity, papers, log)
+    return _JevRun(features=jev_on, judgments=judgments)
+
+
+def _label_relevance(
+    topic: str,
+    papers: list[Paper],
+    jev_run: _JevRun,
+    *,
+    curator: str | None,
+    api_key: str | None,
+    pico: dict,
+    log: Logger,
+) -> dict:
+    """Label: mark each paper direct/related/tangential; raise CurationFailed if none could be."""
+    log("Assessing source relevance...")
+    if "prescreen" in jev_run.features and jev_run.judgments:
+        curation, jev_run.prescreened = jev_mod.prescreen_curate(
+            papers,
+            jev_run.judgments,
+            lambda subset: curate_sources(topic, subset, model=curator, api_key=api_key, pico=pico),
+            log,
+        )
+    else:
+        curation = curate_sources(topic, papers, model=curator, api_key=api_key, pico=pico)
+    counts = curation.get("counts") or {}
+    if counts:
+        log(
+            f"  relevance: {counts.get('direct', 0)} direct / "
+            f"{counts.get('related', 0)} related / {counts.get('tangential', 0)} tangential"
+        )
+    # `curate_sources` degrades to an empty result on any failure, so a curation
+    # that returned nothing looks exactly like one that labelled every source
+    # tangential: "0 direct / 0 related / 0 tangential", logged and passed over.
+    # That is the quietest way this pipeline can go wrong — the relevance gate
+    # is what stops topic drift, and full-text fetching skips every unlabelled
+    # source, so the draft downgrades to abstracts-only for a reason nothing
+    # reports. Stop the run here: an unlabelled pool means the gate that prevents
+    # topic drift is off, and the failure is invisible on the finished page (#168).
+    if papers and not curation.get("relevance"):
+        log(
+            "  WARNING: curation returned no usable labels for any of the "
+            f"{len(papers)} sources. The relevance gate is not protecting this "
+            "draft from topic drift, and no full text will be fetched. "
+            "Re-run, or draft on a different provider."
+        )
+        reason = curation.get("error") or "no reason was reported"
+        raise CurationFailed(
+            f"Source relevance labelling failed ({reason}), so the run stopped "
+            f"before writing. {len(papers)} papers were found, but none could be "
+            "labelled, and without labels the relevance gate cannot keep "
+            "off-topic evidence out of the briefing and no full text is "
+            "fetched. Nothing was charged for the writing step. Try again, or "
+            "draft on a different model."
+        )
+    return curation
+
+
+def _widen_pool(
+    topic: str,
+    papers: list[Paper],
+    curation: dict,
+    exhausted: set[str],
+    outcomes: list[dict],
+    *,
+    curator: str | None,
+    api_key: str | None,
+    core_entity: str,
+    pico: dict,
+    log: Logger,
+) -> tuple[dict, dict]:
+    """Widen the pool: one citation hop, then landmark papers named in abstracts.
+
+    Returns the (referenced, named) pass summaries for provenance.
+    """
+    # One-hop citation follow-up (issue #243): reference lists of the top direct
+    # syntheses, and papers citing the top direct trial. Runs before the
+    # named-source pass so a paper found here can also be scanned for names, and
+    # before the full-text loop so it can be deep-read.
+    referenced = _referenced_source_pass(
+        topic,
+        papers,
+        curation,
+        exhausted,
+        model=curator,
+        api_key=api_key,
+        log=log,
+        core_entity=core_entity,
+        pico=pico,
+    )
+
+    # Named-source pass (issue #165): look up landmark papers/trials named in
+    # the top abstracts, merge into the candidate pool, and re-curate only the
+    # new records. Runs BEFORE the full-text loop so new landmark papers can be
+    # deep-read.
+    named = _named_source_pass(
+        topic,
+        papers,
+        curation,
+        exhausted,
+        model=curator,
+        api_key=api_key,
+        log=log,
+        outcomes=outcomes,
+        core_entity=core_entity,
+        pico=pico,
+    )
+    return referenced, named
+
+
+def _jev_trim(curation: dict, jev_run: _JevRun, log: Logger) -> None:
+    """Jev trim (opt-in): keep results-free `related` records out of the writer's prompt."""
+    # Trim (opt-in): `related` records Jev judged to carry no results on the
+    # question stay in the pool and the counts but are kept out of the
+    # writer's prompt. Only records Jev judged — those the passes above added
+    # are always shown.
+    if "trim" in jev_run.features and jev_run.judgments:
+        hidden = jev_mod.hidden_related(curation.get("relevance") or {}, jev_run.judgments)
+        if hidden:
+            curation["hidden"] = hidden
+            log(
+                f"  Jev trim: {len(hidden)} related record(s) with no results on the "
+                "question are kept out of the writer's prompt."
+            )
+
+
+def _label_study_designs(
+    papers: list[Paper], curation: dict, *, curator: str | None, api_key: str | None, log: Logger
+) -> str:
+    """Label each shown source's study design from its abstract; return the labelling model, or ""."""
+    # Study designs, from the abstract, for every source the writer will see:
+    # they feed its "Design" line, Table 1 and Fig. 1. The metadata regex is
+    # the fallback for anything this does not label.
+    designs_by = ""
+    if os.environ.get("ARTICLEGEN_LLM_DESIGN", "1").strip().lower() not in ("0", "false", "no"):
+        omitted = writer_omitted(curation, papers)
+        shown = [i for i in range(1, len(papers) + 1) if i not in omitted]
+        if shown:
+            log(f"Labelling the study design of {len(shown)} source(s)...")
+            try:
+                designs = label_designs(papers, shown, model=curator, api_key=api_key)
+            except Exception as exc:  # noqa: BLE001 - the regex is a working fallback
+                log(
+                    f"  design labelling failed ({type(exc).__name__}: {str(exc)[:120]}); "
+                    "using index metadata."
+                )
+                designs = {}
+            for i, design in designs.items():
+                papers[i - 1].design_label = design
+            if designs:
+                designs_by = resolve_provider(curator, api_key)[1]
+    return designs_by
+
+
+def _log_cite_ceiling(papers: list[Paper], curation: dict, log: Logger) -> None:
+    """Log how many sources the writer may cite, and the counts that set it."""
+    _n_direct = ((curation or {}).get("counts") or {}).get("direct")
+    _shown = len(papers) - len(writer_omitted(curation, papers))
+    log(
+        f"  cite ceiling: {cite_target(_n_direct, _shown)} "
+        f"({_n_direct if _n_direct is not None else 'unlabelled'} direct of {_shown} shown)"
+    )
+
+
+def _write_from_abstracts(
+    writer: _Writer, topic: str, papers: list[Paper], curation: dict, log: Logger
+) -> dict:
+    """Write from abstracts: the first draft, before any full text is fetched."""
+    log(
+        "Writing the review (this can take a few minutes)..."
+        if writer.long
+        else "Writing the briefing (this can take a few minutes)..."
+    )
+    return writer.write(topic, papers, curation)
+
+
+# Full-text grounding used to run *before* the writer chose citations, so
+# FULLTEXT_TARGET filled with uncited OA papers while cited Cochrane
+# reviews stayed abstract-only. The writer now drafts from abstracts, then
+# only cited eligible sources are fetched (still direct/related only,
+# design-weighted among them). If any cited full text lands, the briefing
+# is written once more with those texts. Methods and Table 1 still record
+# what the writer was shown: a failed rewrite drops the fetched text.
+#
+# Two separate bounds, because they limit different things. FULLTEXT_TARGET
+# stops once the excerpt budget is full; MAX_FULLTEXT_REQUESTS stops a topic
+# with no open-access literature from spending a request per paper to learn
+# that. Neither bounds tokens — `sources.full_text_excerpts` does that.
+#
+# A paper reaches the fetch only after `resolve_pmcid` has had a chance to
+# discover it is open access, which is what a paper found via OpenAlex
+# rather than Europe PMC always needed and never got.
+
+
+def _cited_full_text_order(article: dict, papers: list[Paper], relevance: dict) -> tuple[set[int], list[int]]:
+    """(the cited source indices, the cited ones eligible for full text in fetch order)."""
+    cited_set = set(_cited_indices(article, len(papers)))
+    # Still direct and related only — tangential sources are background even
+    # if the writer cited one. Among the cited eligible set, keep the #166
+    # order (relevance tier → design → recency → rank).
+    order = [i for i in full_text_order(papers, relevance) if i in cited_set]
+    return cited_set, order
+
+
+def _read_cited_full_text(
+    papers: list[Paper],
+    order: list[int],
+    cited_set: set[int],
+    log: Logger,
+    *,
+    note_request_cap: bool = False,
+    **fetch_options: bool,
+) -> _FullTextRead:
+    """Read cited full text: fetch open-access copies of `order`, and log what came back and why.
+
+    `fetch_options` pass straight through to `_retrieve_full_texts` (`rerun_draft`
+    sends `use_cache=False`).
+    """
+    log("Fetching open-access full texts of cited sources...")
+    fetched, eligible, no_open_access, fetch_failed, requests_spent, stopped = _retrieve_full_texts(
+        papers, order, log, **fetch_options
+    )
+
+    n_papers_via = sum(1 for i in fetched if papers[i - 1].full_text_via == "papers")
+    n_epmc_via = sum(1 for i in fetched if papers[i - 1].full_text_via == "europe_pmc")
+    breakdown = ""
+    if n_papers_via > 0 and n_epmc_via > 0:
+        breakdown = f" ({n_papers_via} via papers, {n_epmc_via} via Europe PMC)"
+    elif n_papers_via > 0:
+        breakdown = f" ({n_papers_via} via papers)"
+
+    log(
+        f"  full text retrieved for {len(fetched)} cited source(s)"
+        + (f": {fetched}" if fetched else " (none)")
+        + f" in {requests_spent} request(s){breakdown}"
+    )
+    log(
+        f"  stopped because: {stopped}. Of {eligible} eligible cited source(s), "
+        f"{no_open_access} had no open-access copy and {fetch_failed} were "
+        "open access but returned no text."
+    )
+    if note_request_cap and stopped.startswith("request cap"):
+        log(
+            "  NOTE: the cap bound before the target. Raising "
+            "MAX_FULLTEXT_REQUESTS would find more, at more requests against "
+            "the shared Europe PMC quota."
+        )
+    log("  " + _read_subset_skew(papers, fetched))
+    _log_paywalled_cited(papers, cited_set, log)
+    return _FullTextRead(fetched=fetched, via_papers=n_papers_via, via_europe_pmc=n_epmc_via)
+
+
+def _jev_cut_passages(
+    topic: str, papers: list[Paper], full_text: _FullTextRead, jev_run: _JevRun, log: Logger
+) -> int:
+    """Jev passages (opt-in): cut each fetched full text to its results passages; return how many were cut."""
+    n_passages_cut = 0
+    if full_text.fetched and "passages" in jev_run.features:
+        # Before the rewrite, so the writer and the figure check read the same
+        # cut text: both derive their excerpts from `paper.full_text`.
+        n_passages_cut = len(jev_mod.trim_excerpts(topic, papers, full_text_excerpts(papers), log))
+    return n_passages_cut
+
+
+def _rewrite_with_full_text(
+    writer: _Writer,
+    topic: str,
+    papers: list[Paper],
+    article: dict,
+    full_text: _FullTextRead,
+    curation: dict,
+    log: Logger,
+    kept: str = "the abstract-only draft",
+) -> dict:
+    """Rewrite once with the cited full text; if that fails, keep `article` and forget the full text."""
+    if full_text.fetched:
+        log("Rewriting with cited full text...")
+        try:
+            article = writer.write(topic, papers, curation)
+        except Exception as exc:
+            log(f"  rewrite failed ({exc}); keeping {kept}")
+            for paper in papers:
+                paper.full_text = ""
+                paper.full_text_via = ""
+            full_text.fetched = []
+            full_text.via_papers = full_text.via_europe_pmc = 0
+    return article
+
+
+def _check_prose_and_figures(
+    article: dict, papers: list[Paper], curation: dict, writer: _Writer, log: Logger
+) -> tuple[dict, dict, dict]:
+    """Check the prose, then the figures, revising with the writer's model; return (article, verification, style report)."""
+    model, api_key = writer.model, writer.api_key
+    article, style_report = enforce_style(
+        article, model=model, api_key=api_key, log=log, papers=papers, curation=curation
+    )
+    article, verification, style_report = enforce_statistics(
+        article,
+        papers,
+        model=model,
+        api_key=api_key,
+        log=log,
+        style_report=style_report,
+        direct_sources=((curation or {}).get("counts") or {}).get("direct"),
+    )
+    return article, verification, style_report
+
+
+def _draft_provenance(
+    plan: _SearchPlan,
+    outcomes: list[dict],
+    full_text: _FullTextRead,
+    jev_run: _JevRun,
+    curation: dict,
+    writer: _Writer,
+    *,
+    planning_model: str | None,
+    curator: str | None,
+    designs_by: str,
+    referenced: dict,
+    named: dict,
+) -> dict:
+    """The run's provenance, from which Methods is written: what was actually done."""
+    model, api_key = writer.model, writer.api_key
+    # Feeds the deterministic Methods section — the search actually performed.
+    #
+    # `databases` names only the sources that actually returned records. It used
+    # to be a hardcoded constant in render.py, so every article stated that both
+    # Semantic Scholar and OpenAlex had been searched even when one of them had
+    # refused every request. Semantic Scholar's keyless tier currently 429s on
+    # every call, which made that claim false in every article the pipeline
+    # produced. The Methods section is the one place in this project that must
+    # not overstate what was done.
+    answered = {o["source"] for o in outcomes if o["count"]}
+    databases = [name for key, name in DATABASE_NAMES.items() if key in answered]
+
+    provenance = {
+        "queries": plan.queries,
+        "core_entity": plan.core_entity,
+        "pubmed_query": plan.source_queries.get("pubmed", ""),
+        "databases": databases,
+        "model": resolve_provider(model, api_key)[1],
+        "date": _au_date(),
+        # Which sources (1-based indices) the writer saw full text for. The
+        # Methods section is written from this — like `databases`, it records
+        # what actually happened, never what was intended.
+        "full_text_sources": sorted(full_text.fetched),
+        "full_text_via": {"papers": full_text.via_papers, "europe_pmc": full_text.via_europe_pmc},
+    }
+    planner = resolve_provider(planning_model, api_key)[1]
+    if planner != provenance["model"]:
+        provenance["planning_model"] = planner
+    curator_name = resolve_provider(curator, api_key)[1]
+    if curator_name != planner:
+        provenance["curation_model"] = curator_name
+    if designs_by:
+        provenance["design_model"] = designs_by
+    if named.get("queries"):
+        provenance["named_sources"] = {"queries": named["queries"], "added": named["added"]}
+    if referenced.get("seeds") or referenced.get("cited_seed"):
+        provenance["referenced_sources"] = {
+            "seeds": referenced["seeds"],
+            "cited_seed": referenced["cited_seed"],
+            "added": referenced["added"],
+        }
+    if jev_run.judgments:
+        provenance["jev"] = {
+            "model": jev_mod.JEV_MODEL,
+            "features": sorted(jev_run.features),
+            "prescreened": jev_run.prescreened,
+            "hidden": len(curation.get("hidden") or []),
+            "passages_cut": jev_run.passages_cut,
+        }
+    return provenance
+
+
 def generate_draft(
     topic: str,
     *,
@@ -919,289 +1448,56 @@ def generate_draft(
     `jev` names opt-in TypeSafe Jev features (`prescreen`, `trim`; see
     `articlegen/jev.py`). None reads `ARTICLEGEN_JEV`; unset, nothing changes.
     """
+    # 1. Pre-flight.
     # Before anything paid. `plan_queries` is an LLM call, and on a day when
     # every scholarly API is refusing, the caller used to pay for it and then be
     # told the run was doomed from the start (#96).
     _preflight_sources(topic, log)
 
-    supplied = clean_search_terms(search_terms)
-    if supplied:
-        log(
-            f"Using {len(supplied)} search term(s) from the idea card: "
-            + "; ".join(supplied)
-            + " (the planner may add one more)"
-        )
-    card_pico = clean_pico(pico)
-    if card_pico:
-        log("Idea card names: " + ", ".join(card_pico))
-    log(f"Planning search queries for: {topic}")
-    source_queries: dict[str, str] = {}
-    queries, core_entity = plan_queries(
-        topic,
-        model=model,
-        api_key=api_key,
-        search_terms=supplied,
-        pico=card_pico,
-        log=log,
-        source_queries=source_queries,
-    )
-    log("Queries: " + "; ".join(queries) + (f"  (core: {core_entity})" if core_entity else ""))
+    # 2. Plan queries.
+    plan = _plan_search(topic, model=model, api_key=api_key, search_terms=search_terms, pico=pico, log=log)
 
-    log("Fetching journal articles...")
-    outcomes: list[dict] = []
-    exhausted: set[str] = set()
-    # Hosted has no Semantic Scholar key; the 30s patient wait never recovers
-    # it from Render's shared IP and spends a third of the proxy window.
-    hosted = os.environ.get("ARTICLEGEN_STATELESS", "").strip().lower() in ("1", "true", "yes")
-    papers = gather_evidence(
-        queries,
-        max_papers=max_papers,
-        topic=topic,
-        core_entity=core_entity,
-        log=log,
-        outcomes=outcomes,
-        exhausted=exhausted,
-        patient=not hosted,
-        pubmed_query=source_queries.get("pubmed", ""),
-    )
-    if not papers:
-        failures = [o for o in outcomes if o["error"]]
-        if len(failures) == len(outcomes) and outcomes:
-            reasons = sorted({f"{o['source']}: {o['error']}" for o in failures})
-            raise NoPapersFound(
-                "The scholarly APIs did not respond, so no evidence could be gathered. "
-                "This is not a problem with the topic. " + "; ".join(reasons),
-                sources_failed=True,
-            )
-        raise NoPapersFound(
-            "No papers with abstracts were found for this topic. Try a broader or "
-            "differently worded topic — or wait a minute and retry, since the open "
-            "APIs throttle under load."
-        )
-    log(f"Collected {len(papers)} candidate papers.")
-    # Feeds the pre-flight memo: a server that has heard from a source this
-    # recently has no reason to spend a probe on the next request.
-    _note_sources_answered()
+    # 3. Search.
+    papers, outcomes, exhausted = _search(topic, plan, max_papers=max_papers, log=log)
+    jev_run = _start_jev(topic, plan.core_entity, papers, jev, log)
 
-    jev_on = jev_mod.features(jev)
-    judgments = None
-    if jev_on:
-        reason = jev_mod.unavailable_reason()
-        if reason:
-            log(f"Jev ({', '.join(sorted(jev_on))}) was requested but {reason}; running without it.")
-            jev_on = frozenset()
-        else:
-            log(f"Jev ({', '.join(sorted(jev_on))}): judging {len(papers)} candidate records...")
-            judgments = jev_mod.judge_papers(topic, core_entity, papers, log)
-
+    # 4. Label.
     curator = curator_model or model
-    log("Assessing source relevance...")
-    n_prescreened = 0
-    if "prescreen" in jev_on and judgments:
-        curation, n_prescreened = jev_mod.prescreen_curate(
-            papers,
-            judgments,
-            lambda subset: curate_sources(topic, subset, model=curator, api_key=api_key, pico=card_pico),
-            log,
-        )
-    else:
-        curation = curate_sources(topic, papers, model=curator, api_key=api_key, pico=card_pico)
-    counts = curation.get("counts") or {}
-    if counts:
-        log(
-            f"  relevance: {counts.get('direct', 0)} direct / "
-            f"{counts.get('related', 0)} related / {counts.get('tangential', 0)} tangential"
-        )
-    # `curate_sources` degrades to an empty result on any failure, so a curation
-    # that returned nothing looks exactly like one that labelled every source
-    # tangential: "0 direct / 0 related / 0 tangential", logged and passed over.
-    # That is the quietest way this pipeline can go wrong — the relevance gate
-    # is what stops topic drift, and full-text fetching skips every unlabelled
-    # source, so the draft downgrades to abstracts-only for a reason nothing
-    # reports. Stop the run here: an unlabelled pool means the gate that prevents
-    # topic drift is off, and the failure is invisible on the finished page (#168).
-    if papers and not curation.get("relevance"):
-        log(
-            "  WARNING: curation returned no usable labels for any of the "
-            f"{len(papers)} sources. The relevance gate is not protecting this "
-            "draft from topic drift, and no full text will be fetched. "
-            "Re-run, or draft on a different provider."
-        )
-        reason = curation.get("error") or "no reason was reported"
-        raise CurationFailed(
-            f"Source relevance labelling failed ({reason}), so the run stopped "
-            f"before writing. {len(papers)} papers were found, but none could be "
-            "labelled, and without labels the relevance gate cannot keep "
-            "off-topic evidence out of the briefing and no full text is "
-            "fetched. Nothing was charged for the writing step. Try again, or "
-            "draft on a different model."
-        )
+    curation = _label_relevance(
+        topic, papers, jev_run, curator=curator, api_key=api_key, pico=plan.pico, log=log
+    )
 
-    # One-hop citation follow-up (issue #243): reference lists of the top direct
-    # syntheses, and papers citing the top direct trial. Runs before the
-    # named-source pass so a paper found here can also be scanned for names, and
-    # before the full-text loop so it can be deep-read.
-    referenced = _referenced_source_pass(
+    # 5. Widen the pool.
+    referenced, named = _widen_pool(
         topic,
         papers,
         curation,
         exhausted,
-        model=curator,
+        outcomes,
+        curator=curator,
         api_key=api_key,
+        core_entity=plan.core_entity,
+        pico=plan.pico,
         log=log,
-        core_entity=core_entity,
-        pico=card_pico,
     )
 
-    # Named-source pass (issue #165): look up landmark papers/trials named in
-    # the top abstracts, merge into the candidate pool, and re-curate only the
-    # new records. Runs BEFORE the full-text loop so new landmark papers can be
-    # deep-read.
-    named = _named_source_pass(
-        topic,
-        papers,
-        curation,
-        exhausted,
-        model=curator,
-        api_key=api_key,
-        log=log,
-        outcomes=outcomes,
-        core_entity=core_entity,
-        pico=card_pico,
+    # Before writing: the opt-in Jev trim, study designs for every source the
+    # writer will see (README step 4), and the cite ceiling.
+    _jev_trim(curation, jev_run, log)
+    designs_by = _label_study_designs(papers, curation, curator=curator, api_key=api_key, log=log)
+    _log_cite_ceiling(papers, curation, log)
+
+    # 6. Write from abstracts.
+    writer = _Writer(
+        write_article if long else write_briefing, long, writer_model or model, api_key, style_note
     )
+    article = _write_from_abstracts(writer, topic, papers, curation, log)
 
-    # Full-text grounding used to run *before* the writer chose citations, so
-    # FULLTEXT_TARGET filled with uncited OA papers while cited Cochrane
-    # reviews stayed abstract-only. The writer now drafts from abstracts, then
-    # only cited eligible sources are fetched (still direct/related only,
-    # design-weighted among them). If any cited full text lands, the briefing
-    # is written once more with those texts. Methods and Table 1 still record
-    # what the writer was shown: a failed rewrite drops the fetched text.
-    #
-    # Two separate bounds, because they limit different things. FULLTEXT_TARGET
-    # stops once the excerpt budget is full; MAX_FULLTEXT_REQUESTS stops a topic
-    # with no open-access literature from spending a request per paper to learn
-    # that. Neither bounds tokens — `sources.full_text_excerpts` does that.
-    #
-    # A paper reaches the fetch only after `resolve_pmcid` has had a chance to
-    # discover it is open access, which is what a paper found via OpenAlex
-    # rather than Europe PMC always needed and never got.
-
-    # Trim (opt-in): `related` records Jev judged to carry no results on the
-    # question stay in the pool and the counts but are kept out of the
-    # writer's prompt. Only records Jev judged — those the passes above added
-    # are always shown.
-    if "trim" in jev_on and judgments:
-        hidden = jev_mod.hidden_related(curation.get("relevance") or {}, judgments)
-        if hidden:
-            curation["hidden"] = hidden
-            log(
-                f"  Jev trim: {len(hidden)} related record(s) with no results on the "
-                "question are kept out of the writer's prompt."
-            )
-
-    # Study designs, from the abstract, for every source the writer will see:
-    # they feed its "Design" line, Table 1 and Fig. 1. The metadata regex is
-    # the fallback for anything this does not label.
-    designs_by = ""
-    if os.environ.get("ARTICLEGEN_LLM_DESIGN", "1").strip().lower() not in ("0", "false", "no"):
-        omitted = writer_omitted(curation, papers)
-        shown = [i for i in range(1, len(papers) + 1) if i not in omitted]
-        if shown:
-            log(f"Labelling the study design of {len(shown)} source(s)...")
-            try:
-                designs = label_designs(papers, shown, model=curator, api_key=api_key)
-            except Exception as exc:  # noqa: BLE001 - the regex is a working fallback
-                log(
-                    f"  design labelling failed ({type(exc).__name__}: {str(exc)[:120]}); "
-                    "using index metadata."
-                )
-                designs = {}
-            for i, design in designs.items():
-                papers[i - 1].design_label = design
-            if designs:
-                designs_by = resolve_provider(curator, api_key)[1]
-
-    _n_direct = ((curation or {}).get("counts") or {}).get("direct")
-    _shown = len(papers) - len(writer_omitted(curation, papers))
-    log(
-        f"  cite ceiling: {cite_target(_n_direct, _shown)} "
-        f"({_n_direct if _n_direct is not None else 'unlabelled'} direct of {_shown} shown)"
-    )
-
-    planning_model = model
-    model = writer_model or model
-    compose = write_article if long else write_briefing
-    log(
-        "Writing the review (this can take a few minutes)..."
-        if long
-        else "Writing the briefing (this can take a few minutes)..."
-    )
-    article = compose(topic, papers, model=model, style_note=style_note, curation=curation, api_key=api_key)
-
-    relevance = curation.get("relevance") or {}
-    cited_set = set(_cited_indices(article, len(papers)))
-    # Still direct and related only — tangential sources are background even
-    # if the writer cited one. Among the cited eligible set, keep the #166
-    # order (relevance tier → design → recency → rank).
-    order = [i for i in full_text_order(papers, relevance) if i in cited_set]
-
-    log("Fetching open-access full texts of cited sources...")
-    fetched, eligible, no_open_access, fetch_failed, requests_spent, stopped = _retrieve_full_texts(
-        papers, order, log
-    )
-
-    n_papers_via = sum(1 for i in fetched if papers[i - 1].full_text_via == "papers")
-    n_epmc_via = sum(1 for i in fetched if papers[i - 1].full_text_via == "europe_pmc")
-    breakdown = ""
-    if n_papers_via > 0 and n_epmc_via > 0:
-        breakdown = f" ({n_papers_via} via papers, {n_epmc_via} via Europe PMC)"
-    elif n_papers_via > 0:
-        breakdown = f" ({n_papers_via} via papers)"
-
-    log(
-        f"  full text retrieved for {len(fetched)} cited source(s)"
-        + (f": {fetched}" if fetched else " (none)")
-        + f" in {requests_spent} request(s){breakdown}"
-    )
-    log(
-        f"  stopped because: {stopped}. Of {eligible} eligible cited source(s), "
-        f"{no_open_access} had no open-access copy and {fetch_failed} were "
-        "open access but returned no text."
-    )
-    if stopped.startswith("request cap"):
-        log(
-            "  NOTE: the cap bound before the target. Raising "
-            "MAX_FULLTEXT_REQUESTS would find more, at more requests against "
-            "the shared Europe PMC quota."
-        )
-    log("  " + _read_subset_skew(papers, fetched))
-    _log_paywalled_cited(papers, cited_set, log)
-
-    n_passages_cut = 0
-    if fetched and "passages" in jev_on:
-        # Before the rewrite, so the writer and the figure check read the same
-        # cut text: both derive their excerpts from `paper.full_text`.
-        n_passages_cut = len(jev_mod.trim_excerpts(topic, papers, full_text_excerpts(papers), log))
-
-    if fetched:
-        log("Rewriting with cited full text...")
-        try:
-            article = compose(
-                topic,
-                papers,
-                model=model,
-                style_note=style_note,
-                curation=curation,
-                api_key=api_key,
-            )
-        except Exception as exc:
-            log(f"  rewrite failed ({exc}); keeping the abstract-only draft")
-            for paper in papers:
-                paper.full_text = ""
-                paper.full_text_via = ""
-            fetched = []
-            n_papers_via = n_epmc_via = 0
+    # 7. Read cited full text, then rewrite once with it.
+    cited_set, order = _cited_full_text_order(article, papers, curation.get("relevance") or {})
+    full_text = _read_cited_full_text(papers, order, cited_set, log, note_request_cap=True)
+    jev_run.passages_cut = _jev_cut_passages(topic, papers, full_text, jev_run, log)
+    article = _rewrite_with_full_text(writer, topic, papers, article, full_text, curation, log)
 
     # The papers are final from here on. This is the excerpt map the writer
     # was shown and the one `check_statistics` searches, so it is captured
@@ -1209,68 +1505,23 @@ def generate_draft(
     # changed.
     excerpts = full_text_excerpts(papers)
 
-    article, style_report = enforce_style(
-        article, model=model, api_key=api_key, log=log, papers=papers, curation=curation
-    )
-    article, verification, style_report = enforce_statistics(
-        article,
-        papers,
-        model=model,
-        api_key=api_key,
-        log=log,
-        style_report=style_report,
-        direct_sources=((curation or {}).get("counts") or {}).get("direct"),
-    )
+    # 8–9. Check the prose, then the figures.
+    article, verification, style_report = _check_prose_and_figures(article, papers, curation, writer, log)
 
-    # Feeds the deterministic Methods section — the search actually performed.
-    #
-    # `databases` names only the sources that actually returned records. It used
-    # to be a hardcoded constant in render.py, so every article stated that both
-    # Semantic Scholar and OpenAlex had been searched even when one of them had
-    # refused every request. Semantic Scholar's keyless tier currently 429s on
-    # every call, which made that claim false in every article the pipeline
-    # produced. The Methods section is the one place in this project that must
-    # not overstate what was done.
-    answered = {o["source"] for o in outcomes if o["count"]}
-    databases = [name for key, name in DATABASE_NAMES.items() if key in answered]
-
-    provenance = {
-        "queries": queries,
-        "core_entity": core_entity,
-        "pubmed_query": source_queries.get("pubmed", ""),
-        "databases": databases,
-        "model": resolve_provider(model, api_key)[1],
-        "date": _au_date(),
-        # Which sources (1-based indices) the writer saw full text for. The
-        # Methods section is written from this — like `databases`, it records
-        # what actually happened, never what was intended.
-        "full_text_sources": sorted(fetched),
-        "full_text_via": {"papers": n_papers_via, "europe_pmc": n_epmc_via},
-    }
-    planner = resolve_provider(planning_model, api_key)[1]
-    if planner != provenance["model"]:
-        provenance["planning_model"] = planner
-    curator_name = resolve_provider(curator, api_key)[1]
-    if curator_name != planner:
-        provenance["curation_model"] = curator_name
-    if designs_by:
-        provenance["design_model"] = designs_by
-    if named.get("queries"):
-        provenance["named_sources"] = {"queries": named["queries"], "added": named["added"]}
-    if referenced.get("seeds") or referenced.get("cited_seed"):
-        provenance["referenced_sources"] = {
-            "seeds": referenced["seeds"],
-            "cited_seed": referenced["cited_seed"],
-            "added": referenced["added"],
-        }
-    if judgments:
-        provenance["jev"] = {
-            "model": jev_mod.JEV_MODEL,
-            "features": sorted(jev_on),
-            "prescreened": n_prescreened,
-            "hidden": len(curation.get("hidden") or []),
-            "passages_cut": n_passages_cut,
-        }
+    # 10. Render: the provenance Methods is written from; the caller renders the page.
+    provenance = _draft_provenance(
+        plan,
+        outcomes,
+        full_text,
+        jev_run,
+        curation,
+        writer,
+        planning_model=model,
+        curator=curator,
+        designs_by=designs_by,
+        referenced=referenced,
+        named=named,
+    )
 
     return Draft(
         topic=topic,
@@ -1324,75 +1575,21 @@ def rerun_draft(
     topic = draft.topic
     _clear_fetched_text(papers)
 
-    cited_set = set(_cited_indices(draft.article, len(papers)))
-    relevance = curation.get("relevance") or {}
-    order = [i for i in full_text_order(papers, relevance) if i in cited_set]
+    cited_set, order = _cited_full_text_order(draft.article, papers, curation.get("relevance") or {})
 
-    compose = write_article if long else write_briefing
-    log("Fetching open-access full texts of cited sources...")
-    fetched, eligible, no_open_access, fetch_failed, requests_spent, stopped = _retrieve_full_texts(
-        papers, order, log, use_cache=False
+    writer = _Writer(write_article if long else write_briefing, long, model, api_key)
+    full_text = _read_cited_full_text(papers, order, cited_set, log, use_cache=False)
+    article = _rewrite_with_full_text(
+        writer, topic, papers, draft.article, full_text, curation, log, kept="the first-run draft"
     )
-
-    n_papers_via = sum(1 for i in fetched if papers[i - 1].full_text_via == "papers")
-    n_epmc_via = sum(1 for i in fetched if papers[i - 1].full_text_via == "europe_pmc")
-    breakdown = ""
-    if n_papers_via > 0 and n_epmc_via > 0:
-        breakdown = f" ({n_papers_via} via papers, {n_epmc_via} via Europe PMC)"
-    elif n_papers_via > 0:
-        breakdown = f" ({n_papers_via} via papers)"
-
-    log(
-        f"  full text retrieved for {len(fetched)} cited source(s)"
-        + (f": {fetched}" if fetched else " (none)")
-        + f" in {requests_spent} request(s){breakdown}"
-    )
-    log(
-        f"  stopped because: {stopped}. Of {eligible} eligible cited source(s), "
-        f"{no_open_access} had no open-access copy and {fetch_failed} were "
-        "open access but returned no text."
-    )
-    log("  " + _read_subset_skew(papers, fetched))
-    _log_paywalled_cited(papers, cited_set, log)
-
-    article = draft.article
-    if fetched:
-        log("Rewriting with cited full text...")
-        try:
-            article = compose(
-                topic,
-                papers,
-                model=model,
-                style_note="",
-                curation=curation,
-                api_key=api_key,
-            )
-        except Exception as exc:
-            log(f"  rewrite failed ({exc}); keeping the first-run draft")
-            for paper in papers:
-                paper.full_text = ""
-                paper.full_text_via = ""
-            fetched = []
-            n_papers_via = n_epmc_via = 0
 
     excerpts = full_text_excerpts(papers)
-    article, style_report = enforce_style(
-        article, model=model, api_key=api_key, log=log, papers=papers, curation=curation
-    )
-    article, verification, style_report = enforce_statistics(
-        article,
-        papers,
-        model=model,
-        api_key=api_key,
-        log=log,
-        style_report=style_report,
-        direct_sources=((curation or {}).get("counts") or {}).get("direct"),
-    )
+    article, verification, style_report = _check_prose_and_figures(article, papers, curation, writer, log)
 
     provenance = dict(draft.provenance)
     provenance["date"] = _au_date()
-    provenance["full_text_sources"] = sorted(fetched)
-    provenance["full_text_via"] = {"papers": n_papers_via, "europe_pmc": n_epmc_via}
+    provenance["full_text_sources"] = sorted(full_text.fetched)
+    provenance["full_text_via"] = {"papers": full_text.via_papers, "europe_pmc": full_text.via_europe_pmc}
     if model is not None or api_key is not None:
         provenance["model"] = resolve_provider(model, api_key)[1]
 
@@ -1528,6 +1725,46 @@ def refresh_draft(
         )
 
     # Rewrite path: at least one new direct record, and the operator asked for it.
+    new_draft = _rewrite_refreshed(
+        draft,
+        pool,
+        new_rel,
+        queries=queries,
+        manifest_date=manifest_date,
+        n_added=len(new_papers),
+        n_direct=len(new_direct),
+        model=model,
+        api_key=api_key,
+        log=log,
+        long=long,
+    )
+
+    return RefreshReport(
+        topic=draft.topic,
+        date=manifest_date,
+        queries=queries,
+        screened=len(new_papers),
+        new_direct=new_direct,
+        new_related=new_related,
+        draft=new_draft,
+    )
+
+
+def _rewrite_refreshed(
+    draft: Draft,
+    pool: list[Paper],
+    new_rel: dict,
+    *,
+    queries: list[str],
+    manifest_date: str,
+    n_added: int,
+    n_direct: int,
+    model: str | None,
+    api_key: str | None,
+    log: Logger,
+    long: bool,
+) -> Draft:
+    """The refresh rewrite: relabel the merged pool, then write, read full text and check as a draft does."""
     papers = pool  # old records then new, in that order — existing indices never move
     curation = dict(draft.curation)
     relevance = dict(curation.get("relevance") or {})
@@ -1540,97 +1777,30 @@ def refresh_draft(
         for level in ("direct", "related", "tangential")
     }
 
-    compose = write_article if long else write_briefing
-    log(
-        "Writing the review (this can take a few minutes)..."
-        if long
-        else "Writing the briefing (this can take a few minutes)..."
-    )
-    article = compose(
-        draft.topic,
-        papers,
-        model=model,
-        style_note="",
-        curation=curation,
-        api_key=api_key,
-    )
+    writer = _Writer(write_article if long else write_briefing, long, model, api_key)
+    article = _write_from_abstracts(writer, draft.topic, papers, curation, log)
 
-    cited_set = set(_cited_indices(article, len(papers)))
-    order = [i for i in full_text_order(papers, relevance) if i in cited_set]
-
-    log("Fetching open-access full texts of cited sources...")
-    fetched, eligible, no_open_access, fetch_failed, requests_spent, stopped = _retrieve_full_texts(
-        papers, order, log
-    )
-
-    n_papers_via = sum(1 for i in fetched if papers[i - 1].full_text_via == "papers")
-    n_epmc_via = sum(1 for i in fetched if papers[i - 1].full_text_via == "europe_pmc")
-    breakdown = ""
-    if n_papers_via > 0 and n_epmc_via > 0:
-        breakdown = f" ({n_papers_via} via papers, {n_epmc_via} via Europe PMC)"
-    elif n_papers_via > 0:
-        breakdown = f" ({n_papers_via} via papers)"
-
-    log(
-        f"  full text retrieved for {len(fetched)} cited source(s)"
-        + (f": {fetched}" if fetched else " (none)")
-        + f" in {requests_spent} request(s){breakdown}"
-    )
-    log(
-        f"  stopped because: {stopped}. Of {eligible} eligible cited source(s), "
-        f"{no_open_access} had no open-access copy and {fetch_failed} were "
-        "open access but returned no text."
-    )
-    log("  " + _read_subset_skew(papers, fetched))
-    _log_paywalled_cited(papers, cited_set, log)
-
-    if fetched:
-        log("Rewriting with cited full text...")
-        try:
-            article = compose(
-                draft.topic,
-                papers,
-                model=model,
-                style_note="",
-                curation=curation,
-                api_key=api_key,
-            )
-        except Exception as exc:
-            log(f"  rewrite failed ({exc}); keeping the abstract-only draft")
-            for paper in papers:
-                paper.full_text = ""
-                paper.full_text_via = ""
-            fetched = []
-            n_papers_via = n_epmc_via = 0
+    cited_set, order = _cited_full_text_order(article, papers, relevance)
+    full_text = _read_cited_full_text(papers, order, cited_set, log)
+    article = _rewrite_with_full_text(writer, draft.topic, papers, article, full_text, curation, log)
 
     excerpts = full_text_excerpts(papers)
-    article, style_report = enforce_style(
-        article, model=model, api_key=api_key, log=log, papers=papers, curation=curation
-    )
-    article, verification, style_report = enforce_statistics(
-        article,
-        papers,
-        model=model,
-        api_key=api_key,
-        log=log,
-        style_report=style_report,
-        direct_sources=((curation or {}).get("counts") or {}).get("direct"),
-    )
+    article, verification, style_report = _check_prose_and_figures(article, papers, curation, writer, log)
 
     provenance = dict(draft.provenance)
     provenance["date"] = _au_date()
     provenance["queries"] = queries
     provenance["full_text_sources"] = sorted(i for i, p in enumerate(papers, start=1) if p.full_text)
-    provenance["full_text_via"] = {"papers": n_papers_via, "europe_pmc": n_epmc_via}
+    provenance["full_text_via"] = {"papers": full_text.via_papers, "europe_pmc": full_text.via_europe_pmc}
     provenance["refreshed_from"] = {
         "date": manifest_date,
-        "added": len(new_papers),
-        "direct": len(new_direct),
+        "added": n_added,
+        "direct": n_direct,
     }
     if model is not None or api_key is not None:
         provenance["model"] = resolve_provider(model, api_key)[1]
 
-    new_draft = Draft(
+    return Draft(
         topic=draft.topic,
         article=article,
         papers=papers,
@@ -1639,14 +1809,4 @@ def refresh_draft(
         provenance=provenance,
         style_report=style_report,
         excerpts=excerpts,
-    )
-
-    return RefreshReport(
-        topic=draft.topic,
-        date=manifest_date,
-        queries=queries,
-        screened=len(new_papers),
-        new_direct=new_direct,
-        new_related=new_related,
-        draft=new_draft,
     )
