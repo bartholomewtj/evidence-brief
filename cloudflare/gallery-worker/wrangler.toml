@@ -1,0 +1,16 @@
+name = "evidence-brief-gallery"
+main = "src/index.ts"
+compatibility_date = "2025-10-01"
+workers_dev = true
+
+[[r2_buckets]]
+binding = "GALLERY_BUCKET"
+bucket_name = "evidence-brief-gallery"
+
+[vars]
+ALLOWED_ORIGINS = "https://bartholomewtj.github.io"
+UNLISTED_TTL_DAYS = "90"
+
+# Secrets (set via `wrangler secret put`, never committed):
+# - GALLERY_WRITE_TOKEN : Bearer token used by the Render backend to store unlisted visitor briefings
+# - GALLERY_ADMIN_TOKEN : Bearer token used by tools/gallery_admin.py to curate/seed/unpromote briefings
