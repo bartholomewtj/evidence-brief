@@ -242,7 +242,7 @@ def test_anthropic_generate_behaviour() -> None:
         # older models reject the beta outright.
         check("a fallback-eligible model carries the beta", deep_kwargs.get("fallbacks") == "default")
         _FakeAnthropic.install(_FakeAnthropic._Message(text="{}"))
-        llm._anthropic_generate("p", {}, None, "claude-3-haiku", False)
+        llm._anthropic_generate("p", {}, None, "claude-haiku-4-5", False)
         check("an older model does not", "fallbacks" not in _FakeAnthropic.calls[0])
     finally:
         if saved is not None:
