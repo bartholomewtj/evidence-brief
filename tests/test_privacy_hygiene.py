@@ -26,6 +26,7 @@ FAILURES: list[str] = []
 # terms, and secrets.
 FORBIDDEN_CONTENT: list[tuple[str, re.Pattern[str], bool]] = [
     ("local-claudeos-path", re.compile(r"C:[\\/]+claudeOS", re.I), False),
+    ("local-os-path", re.compile(r"C:[\\/]+OS[\\/]", re.I), False),
     ("local-projects-path", re.compile(r"Projects\\+", re.I), False),
     ("local-win-users-path", re.compile(r"[A-Za-z]:\\+Users\\+[A-Za-z0-9._-]+", re.I), False),
     ("local-mac-users-path", re.compile(r"/Users/[A-Za-z0-9._-]+/"), False),
@@ -153,6 +154,7 @@ def test_privacy_hygiene_patterns_match_samples() -> None:
     """Guard against broken regexes by checking synthetic samples."""
     samples = {
         "local-claudeos-path": r"C:\claudeOS\Projects\foo",
+        "local-os-path": r"C:\OS\Projects\foo",
         "local-projects-path": r"Projects\articlegenerator\bar",
         "factory-adws-ref": "see adws/run.py",
         "next-session-ref": "read NEXT-SESSION.md",
