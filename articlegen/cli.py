@@ -359,7 +359,7 @@ def build_parser() -> argparse.ArgumentParser:
         help=(
             "Model to use; the name picks the provider. cli:opus / cli:sonnet run on "
             "your Claude subscription through the Claude Code CLI, and "
-            "agy:gemini-3.6-flash-high on your Gemini subscription through the "
+            "agy:gemini-helium-high on your Gemini subscription through the "
             "Antigravity CLI (both need no API key and are local only); "
             "vendor/model -> OpenRouter; claude-* -> Anthropic. Default: auto "
             "— anthropic/claude-opus-5 (OpenRouter is the default provider), or "

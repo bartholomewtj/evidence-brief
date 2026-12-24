@@ -2122,6 +2122,9 @@ def test_generic_named_lookups_are_skipped() -> None:
         pipeline.resolve_pmcid,
     )
     gather_calls: list[dict] = []
+    # The source probe calls gather_evidence too, unless an earlier test left
+    # its "answered recently" timestamp behind. It would take the first reply.
+    os.environ["ARTICLEGEN_SOURCE_PROBE"] = "0"
     try:
         pipeline.plan_queries = lambda topic, **kw: (["query 1"], "core")
 

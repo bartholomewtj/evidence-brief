@@ -131,7 +131,7 @@ CLAUDE_CLI_TIMEOUT = 900
 #
 # Same shape and the same reasoning as claude-cli above: a Gemini subscription
 # issues no API key, and `agy -p` is that seat driven non-interactively. Opt in
-# with `--model agy:gemini-3.6-flash-high`, or ARTICLEGEN_PROVIDER=gemini-cli.
+# with `--model agy:gemini-helium-high`, or ARTICLEGEN_PROVIDER=gemini-cli.
 # **Local runs only, and deliberately not in web.ALLOWED_MODELS** — it answers
 # as whoever is signed in on this machine.
 #
@@ -152,14 +152,30 @@ CLAUDE_CLI_TIMEOUT = 900
 #   Asking the agent to *open* a file instead is not equivalent: it costs a
 #   tool round-trip and, on one test, it opened a different file in the same
 #   directory and answered from that.
-GEMINI_CLI_DEFAULT_MODEL = "gemini-3.6-flash-high"
+#
+# Google retires these names every few months, and `agy` then refuses the call
+# outright. `_gemini_cli_error` turns that refusal into instructions. To choose
+# a replacement: `agy models`, then
+# `python experiments/compare_agy_models.py --models <names>`, then change the
+# constant below. `python tests/live_smoke.py --agy` checks the default for the
+# cost of one short call.
+#
+# Helium High was chosen on 24 Dec 2026, when gemini-3.6-flash-high had gone.
+# Relevance labels that agree with an Opus reference, over three 20-paper pools:
+#
+#   helium-medium  166/180    helium-high   108/120
+#   hydrogen-high   51/60     neon-high      51/60     helium-xhigh  47/60
+#
+# Medium and High are level on labels. High is the default because the same
+# model also plans the search and writes the briefing.
+GEMINI_CLI_DEFAULT_MODEL = "gemini-helium-high"
 GEMINI_CLI_PREFIX = "agy:"
 GEMINI_CLI_TIMEOUT = 900
 
 # **Every call runs the model the operator named. Do not step the shallow ones
-# down a tier.** Reasoning effort is a suffix on the model id here (`agy models`
-# lists `gemini-3.6-flash-high/-medium/-low`), so it is a one-line change to
-# make and it looks free: on a measured run 57,687 of 65,383 output tokens were
+# down a tier.** Reasoning effort is a suffix on the model id here
+# (-high/-medium/-low), so it is a one-line change to make and it looks free.
+# The figures below were measured on gemini-3.6-flash, since retired: on a measured run 57,687 of 65,383 output tokens were
 # thinking, and the two `deep=False` stages were most of the cheap-looking half
 # of that. It was tried and measured, and it costs more than it saves.
 #
@@ -601,6 +617,37 @@ def _claude_cli_generate(prompt: str, schema: dict, system: str | None, model: s
 # ---------------------------------------------------------------- gemini cli
 
 
+def _gemini_cli_error(model: str, returncode: int, stdout: str, stderr: str) -> RuntimeError:
+    """Say why `agy` failed and, for a retired model name, what to do about it.
+
+    `agy` puts the reason in the JSON envelope's `error` field and leaves
+    `response` empty, so reading `response` alone reports nothing.
+    """
+    try:
+        envelope = json.loads(stdout)
+    except json.JSONDecodeError:
+        envelope = None
+    if not isinstance(envelope, dict):
+        envelope = {}
+    detail = str(envelope.get("error") or envelope.get("response") or stderr or stdout or "").strip()
+
+    if "invalid model selection" in detail.lower():
+        # "Unsupported model" is one of web._ACTIONABLE's phrases, so the local
+        # web app shows this text instead of its generic failure sentence.
+        fix = "Run `agy models` for the current names and pass one as --model agy:<name>."
+        if model == GEMINI_CLI_DEFAULT_MODEL:
+            fix += (
+                " This is articlegen's default, so it needs replacing: compare candidates with "
+                "experiments/compare_agy_models.py, then change GEMINI_CLI_DEFAULT_MODEL in "
+                "articlegen/llm.py."
+            )
+        return RuntimeError(f"Unsupported model: the `agy` CLI does not offer '{model}'. {fix}")
+
+    status = envelope.get("status")
+    what = f"reported status={status}" if status else f"exited {returncode}"
+    return RuntimeError(f"`agy -p` {what} (model {model}): {detail[:500]}")
+
+
 def _gemini_cli_generate(prompt: str, schema: dict, system: str | None, model: str) -> dict:
     """Generate via `agy -p`, so the call is drawn from a Gemini subscription.
 
@@ -679,10 +726,7 @@ def _gemini_cli_generate(prompt: str, schema: dict, system: str | None, model: s
                 ) from None
 
         if proc.returncode != 0:
-            raise RuntimeError(
-                f"`agy -p` exited {proc.returncode} (model {model}): "
-                f"{(proc.stderr or proc.stdout or '').strip()[:500]}"
-            )
+            raise _gemini_cli_error(model, proc.returncode, proc.stdout or "", proc.stderr or "")
 
         try:
             envelope = json.loads(proc.stdout)
@@ -693,10 +737,7 @@ def _gemini_cli_generate(prompt: str, schema: dict, system: str | None, model: s
             ) from exc
 
         if envelope.get("status") != "SUCCESS":
-            raise RuntimeError(
-                f"`agy -p` reported status={envelope.get('status')} (model {model}): "
-                f"{str(envelope.get('response'))[:500]}"
-            )
+            raise _gemini_cli_error(model, proc.returncode, proc.stdout, proc.stderr or "")
 
         usage = envelope.get("usage") or {}
         print(
