@@ -116,18 +116,26 @@ def _typeset(text: str) -> str:
     return text.translate(_TYPOGRAPHY).lower()
 
 
-def _variants(text: str) -> tuple[str, str, str]:
-    """(raw, spaces stripped, commas stripped) forms of a haystack.
+# Thousands grouped with a space, as many journals print them: "28 431".
+_SPACED_THOUSANDS_RE = re.compile(r"(?<![\d.,])\d{1,3}(?: \d{3})+(?![\d.,]?\d)")
+
+
+def _variants(text: str) -> tuple[str, str, str, str]:
+    """(raw, spaces stripped, commas stripped, spaced thousands joined) forms of a haystack.
 
     One quantity gets written all three ways: `n = 60` against `n=60`, `7,000`
     against `7000`. Stripping on the haystack side is cheaper than enumerating
     the spellings on the figure side.
+
+    The joined form is a fourth haystack, not a change to the third: "Table 3
+    120 patients" also looks like a grouped number, and 120 must still be found.
     """
     text = _typeset(text)
-    return text, text.replace(" ", ""), text.replace(",", "")
+    joined = _SPACED_THOUSANDS_RE.sub(lambda m: m.group(0).replace(" ", ""), text)
+    return text, text.replace(" ", ""), text.replace(",", ""), joined
 
 
-def _found(figure: str, haystack: tuple[str, str, str], quantity: bool, is_range: bool = False) -> bool:
+def _found(figure: str, haystack: tuple[str, str, str, str], quantity: bool, is_range: bool = False) -> bool:
     """Is this figure present in this haystack?"""
     figure = _typeset(figure)
     if is_range:
@@ -140,7 +148,7 @@ def _found(figure: str, haystack: tuple[str, str, str], quantity: bool, is_range
             hi, haystack, quantity=False, is_range=False
         )
 
-    raw, nospace, nocomma = haystack
+    raw, nospace, nocomma, joined = haystack
     norm = _normalize(figure)
     if not norm:
         return False
@@ -157,7 +165,8 @@ def _found(figure: str, haystack: tuple[str, str, str], quantity: bool, is_range
     if not number:
         return False
     digits = number.group(0).replace(",", "")
-    return re.search(rf"(?<![\d.,]){re.escape(digits)}(?![\d,])", nocomma) is not None
+    number_re = re.compile(rf"(?<![\d.,]){re.escape(digits)}(?![\d,])")
+    return any(number_re.search(form) for form in (nocomma, joined))
 
 
 def _article_sentences(article: dict) -> list[tuple[str, list[int]]]:
@@ -219,7 +228,7 @@ def check_statistics(article: dict, papers: list[Paper]) -> dict:
 
     # Sentences citing the same sources share a haystack; most articles cite the
     # same handful of papers repeatedly.
-    local_cache: dict[tuple[int, ...], tuple[str, str, str]] = {}
+    local_cache: dict[tuple[int, ...], tuple[str, str, str, str]] = {}
 
     seen: set[tuple[str, tuple[int, ...]]] = set()
     unverified: list[str] = []

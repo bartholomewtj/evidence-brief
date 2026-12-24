@@ -29,24 +29,49 @@ jobs:
 
       - name: Backend is awake and reports its build
         id: health
+        env:
+          API: https://articlegen-api.onrender.com
+          SITE: https://bartholomewtj.github.io/evidence-brief/
         run: |
-          # The free tier sleeps after 15 minutes idle and takes ~50s to wake,
-          # so the first request is expected to be slow rather than broken.
-          # --max-time covers the cold start; a retry covers a wake that races
-          # the timeout. Neither is generous enough to hide a real outage.
-          echo "Waking the backend (free tier cold start is ~50s)..."
-          for attempt in 1 2 3; do
-            if curl -fsS --max-time 90 \
-                 https://articlegen-api.onrender.com/api/health -o health.json; then
-              break
+          # The free tier sleeps after 15 minutes idle. Render's edge often
+          # refuses to wake a sleeping service for curl: an instant 429 with
+          # `x-render-routing: hibernate-rate-limited`, which never reaches the
+          # app. A browser opening the site got through and woke it in 15-20s
+          # (measured 24 Dec 2026). Six runs in a row reported an outage that
+          # way, so when curl is refused, open the real page in Chrome as a
+          # visitor would, then ask again.
+          #
+          # A refusal that outlasts the browser visits still fails: at that
+          # point visitors are probably being refused too.
+          ask() {
+            CODE="$(curl -sS --max-time 90 -D headers.txt -o health.json -w '%{http_code}' "$API/api/health")" || CODE="none"
+            ROUTING="$(tr -d '\r' < headers.txt | sed -n 's/^x-render-routing: //Ip')"
+            echo "$(date -u +%T) /api/health: ${CODE}${ROUTING:+ ($ROUTING)}"
+            [ "$CODE" = "200" ]
+          }
+          visit() {
+            echo "Opening the site in Chrome for 60s to wake the backend..."
+            timeout 60 google-chrome --headless=new --remote-debugging-port=9222 \
+              --user-data-dir="$(mktemp -d)" "$SITE" >/dev/null 2>&1 || true
+          }
+
+          : > headers.txt
+          if ! ask; then
+            visit
+            if ! ask; then
+              echo "Still refused; leaving it alone for 2 minutes before one more visit."
+              sleep 120
+              visit
+              if ! ask; then
+                if [ "$ROUTING" = "hibernate-rate-limited" ]; then
+                  echo "::error::The backend is asleep and Render will not wake it, even for a browser. Visitors are probably affected. Open $SITE and check whether a briefing starts."
+                else
+                  echo "::error::/api/health did not return 200 (last answer: $CODE). The backend is down or the Render deploy is broken."
+                fi
+                exit 1
+              fi
             fi
-            echo "Attempt $attempt failed; retrying in 15s"
-            sleep 15
-            if [ "$attempt" = "3" ]; then
-              echo "::error::/api/health did not return 200 after 3 attempts. The backend is down or the Render deploy is broken."
-              exit 1
-            fi
-          done
+          fi
           cat health.json
           echo "deployed_commit=$(jq -r '.commit // empty' health.json)" >> "$GITHUB_OUTPUT"
           echo "deployed_branch=$(jq -r '.branch // empty' health.json)" >> "$GITHUB_OUTPUT"

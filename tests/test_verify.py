@@ -593,3 +593,43 @@ def test_figures_survive_typography() -> None:
     check("26.5% is not misattributed to the plain-typed source", "26.5%" not in v["misattributed"])
     check("a range with a Unicode minus verifies", not any("14.5" in f for f in flagged))
     check("a figure absent from every source still flags", "27.5%" in v["unverified"])
+
+
+def test_figures_survive_spaced_thousands() -> None:
+    """A source printing "28 431" supports an article's "28,431".
+
+    Many journals group thousands with a thin or ordinary space. A Dec 2026
+    replay told the reader that two correct cohort sizes "may be unreliable"
+    because the checker saw 28 and 431.
+    """
+    from articlegen.sources import Paper
+    from articlegen.verify import check_statistics
+
+    papers = [
+        Paper(
+            title="Cohorts",
+            year=2019,
+            abstract=(
+                "We analysed 28\u2009431 unique participants. We followed 100 149 night workers and "
+                "153 882 day workers. As shown in Table 3 120 patients withdrew."
+            ),
+        )
+    ]
+    article = {
+        "form": "briefing",
+        "answer": "x",
+        "findings": [
+            "It pooled 28,431 participants [1].",
+            "It followed 153,882 day workers [1].",
+            "In all, 120 patients withdrew [1].",
+            "A further 28,432 participants declined [1].",
+            "Only 431,153 participants replied [1].",
+        ],
+        "references": [1],
+    }
+    flagged = check_statistics(article, papers)["unverified"]
+    check("a thin-spaced thousand verifies", "28,431 participants" not in flagged)
+    check("a plain-spaced thousand verifies", "153,882 day" not in flagged)
+    check("a number after another number still verifies alone", "120 patients" not in flagged)
+    check("a near miss still flags", "28,432 participants" in flagged)
+    check("so does one assembled from two numbers", "431,153 participants" in flagged)

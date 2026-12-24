@@ -103,7 +103,9 @@ CONTRAST = (
     "nevertheless",
 )
 
-_USAGE = re.compile(r"\[articlegen\] openrouter \S+ in=(\d+) cached=(\d+) out=(\d+)")
+_USAGE = re.compile(
+    r"\[articlegen\] (?:openrouter \S+|gemini-cli \S+|claude-cli) in=(\d+) cached=(\d+) out=(\d+)"
+)
 
 
 def _section_count(article: dict) -> int:
@@ -232,7 +234,9 @@ def run_replay(draft: Draft, model: str, manifest_stem: str) -> dict:
         result_draft.provenance,
         result_draft.style_report,
     )
-    slug = model.replace("/", "-")
+    # Not only "/": in a Windows filename the colon in "agy:<model>" names an
+    # alternate data stream, so the draft is written where nobody can see it.
+    slug = re.sub(r"[^A-Za-z0-9._-]+", "-", model)
     stem = f"{manifest_stem}-replay-{slug}"
     out_dir = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "drafts")
     os.makedirs(out_dir, exist_ok=True)

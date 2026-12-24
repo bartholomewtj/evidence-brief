@@ -461,7 +461,7 @@ def test_every_provider_reports_what_it_sent() -> None:
                         "response": '{"ok": true}',
                         "stats": {
                             "models": {
-                                "gemini-3.6-flash-high": {
+                                "gemini-helium-high": {
                                     "tokens": {"prompt": 13, "candidates": 5, "cached": 0, "thoughts": 0},
                                     "api": {"totalRequests": 1},
                                 }
@@ -474,7 +474,7 @@ def test_every_provider_reports_what_it_sent() -> None:
 
         subprocess.run = _fake_gemini_run
         with contextlib.redirect_stderr(gm_err):
-            llm._gemini_cli_generate("hello world", schema, "sys", "gemini-3.6-flash-high")
+            llm._gemini_cli_generate("hello world", schema, "sys", "gemini-helium-high")
     finally:
         shutil.which = real_which
         subprocess.run = real_run
@@ -1099,7 +1099,7 @@ def test_gemini_cli_provider() -> None:
         )
         check(
             "the web app drops an agy: model rather than honouring it",
-            web._requested_model({"model": "agy:gemini-3.6-flash-high"}) is None,
+            web._requested_model({"model": "agy:gemini-helium-high"}) is None,
         )
 
         # -- the subprocess contract -------------------------------------
@@ -1134,7 +1134,7 @@ def test_gemini_cli_provider() -> None:
             subprocess.run = fake_run
             __import__("shutil").which = lambda name: "/fake/agy"
             out = llm.generate_json(
-                "PROMPT", {"type": "object"}, system="SYS", model="agy:gemini-3.6-flash-high", deep=True
+                "PROMPT", {"type": "object"}, system="SYS", model="agy:gemini-helium-high", deep=True
             )
         finally:
             subprocess.run = real_run
@@ -1144,7 +1144,7 @@ def test_gemini_cli_provider() -> None:
         check("the enforced structured output is used directly", out == {"ok": True})
         check(
             "the model name is passed without the agy: prefix",
-            args[args.index("--model") + 1] == "gemini-3.6-flash-high",
+            args[args.index("--model") + 1] == "gemini-helium-high",
         )
 
         check("the schema is enforced, not merely requested", captured["schema"] == {"type": "object"})
@@ -1190,13 +1190,13 @@ def test_gemini_cli_provider() -> None:
         try:
             subprocess.run = capture_shallow
             __import__("shutil").which = lambda name: "/fake/agy"
-            llm.generate_json("P", {"type": "object"}, model="agy:gemini-3.6-flash-high")
+            llm.generate_json("P", {"type": "object"}, model="agy:gemini-helium-high")
         finally:
             subprocess.run = real_run
             __import__("shutil").which = real_which
         check(
             "a shallow call still runs the model the operator named",
-            shallow["args"][shallow["args"].index("--model") + 1] == "gemini-3.6-flash-high",
+            shallow["args"][shallow["args"].index("--model") + 1] == "gemini-helium-high",
         )
         check("no tier-rewriting helper survives the revert", not hasattr(llm, "_gemini_cli_model"))
 
@@ -1212,6 +1212,37 @@ def test_gemini_cli_provider() -> None:
             check("a non-SUCCESS status raises rather than parsing as JSON", False)
         except RuntimeError as exc:
             check("a non-SUCCESS status raises rather than parsing as JSON", "status=ERROR" in str(exc))
+            check("and gives the reason it was handed", "quota exhausted" in str(exc))
+        finally:
+            subprocess.run = real_run
+            __import__("shutil").which = real_which
+
+        # A retired model name, as `agy` 1.6 reports it: exit 1, the reason in
+        # `error`, and an empty `response`.
+        class Retired:
+            returncode, stderr = 1, "error: invalid model selection\nAvailable models:\n  ..."
+            stdout = _json.dumps(
+                {"status": "ERROR", "response": "", "error": "invalid model selection (...)"}
+            )
+
+        try:
+            subprocess.run = lambda args_, **kw: Retired()
+            __import__("shutil").which = lambda name: "/fake/agy"
+            for model, is_default in (("agy:", True), ("agy:gone-high", False)):
+                try:
+                    llm.generate_json("P", {"type": "object"}, model=model)
+                    check("a retired model name raises", False)
+                except RuntimeError as exc:
+                    said = str(exc)
+                    check("a retired model name says how to pick another", "agy models" in said)
+                    check(
+                        "only the default asks for a code change",
+                        ("GEMINI_CLI_DEFAULT_MODEL" in said) == is_default,
+                    )
+                    check(
+                        "the local web app shows that message rather than its generic one",
+                        any(hint in said.lower() for hint in web.ArticleGenHandler._ACTIONABLE),
+                    )
         finally:
             subprocess.run = real_run
             __import__("shutil").which = real_which

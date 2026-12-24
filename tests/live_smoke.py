@@ -8,6 +8,10 @@ one `gather_evidence` query.
 
 Costs a few cents of real credit and one request against the shared scholarly
 quota, so it never runs in the default suite.
+
+`python tests/live_smoke.py --agy` instead checks the Gemini-subscription
+default, which only works on a machine signed in to `agy`. Google retires those
+model names every few months and nothing else notices.
 """
 
 from __future__ import annotations
@@ -24,6 +28,20 @@ def check(name: str, cond: bool) -> None:
     print(("OK   " if cond else "FAIL ") + name)
     if not cond:
         FAILURES.append(name)
+
+
+def agy_smoke() -> int:
+    from articlegen import llm
+
+    FAILURES.clear()
+    schema = {"type": "object", "properties": {"answer": {"type": "string"}}, "required": ["answer"]}
+    name = f"live: agy runs the default model ({llm.GEMINI_CLI_DEFAULT_MODEL})"
+    try:
+        out = llm.generate_json('Reply with {"answer": "ok"}.', schema, model=llm.GEMINI_CLI_PREFIX)
+        check(name, isinstance(out.get("answer"), str))
+    except Exception as exc:
+        check(f"{name}: {exc}", False)
+    return 1 if FAILURES else 0
 
 
 def live_smoke() -> int:
@@ -78,4 +96,4 @@ def live_smoke() -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(live_smoke())
+    raise SystemExit(agy_smoke() if "--agy" in sys.argv[1:] else live_smoke())
